@@ -38,7 +38,7 @@ The token is encrypted with the site's `AUTH_KEY` before being stored. It is onl
 
 After that, normal plugin updates appear on **Plugins → Installed Plugins**. Use **Check for updates** there to refresh the cached release immediately. Releases are cached for six hours.
 
-The first install of 1.0.1 is manual because the updater has to exist before it can update itself. Future releases can be installed from WP Admin.
+The first install of the updater version (1.0.1 or newer) is manual because the updater has to exist before it can update itself. Future releases can be installed from WP Admin.
 
 ## Release a new version
 

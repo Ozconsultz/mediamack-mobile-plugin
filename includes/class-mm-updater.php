@@ -264,10 +264,12 @@ final class MM_Updater {
 		}
 
 		$host = strtolower( $parts['host'] );
-		if ( ! in_array( $host, array( 'github.com', 'api.github.com' ), true ) ) {
+		if ( 'github.com' !== $host ) {
 			return $args;
 		}
-		if ( false === strpos( $parts['path'], '/' . self::REPO . '/' ) ) {
+		// Only release asset downloads need this filter. The REST API request in
+		// fetch_release() sets its own JSON Accept header and Authorization.
+		if ( false === strpos( $parts['path'], '/' . self::REPO . '/releases/download/' ) ) {
 			return $args;
 		}
 
