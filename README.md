@@ -26,6 +26,20 @@ mediamack-mobile/includes/...
 
 WordPress rejects ZIPs with an extra outer folder such as `wordpress-plugin/mediamack-mobile/...`.
 
+## Private self-updater
+
+Version 1.0.1 adds a WordPress admin updater for this private repository.
+
+1. In WP Admin, go to **Settings → Mediamack Mobile**.
+2. Paste a GitHub fine-grained personal access token with **Contents: Read-only** access to `Ozconsultz/mediamack-mobile-plugin`. A classic token with `repo` scope also works.
+3. Click **Save token**, then **Check for updates**.
+
+The token is encrypted with the site's `AUTH_KEY` before being stored. It is only sent to GitHub for this repository and its release assets.
+
+After that, normal plugin updates appear on **Plugins → Installed Plugins**. Use **Check for updates** there to refresh the cached release immediately. Releases are cached for six hours.
+
+The first install of 1.0.1 is manual because the updater has to exist before it can update itself. Future releases can be installed from WP Admin.
+
 ## Release a new version
 
 Push a tag:

@@ -3,7 +3,7 @@ Contributors: Ozconsultz
 Tags: mediamack, mobile, android, rest-api, authentication
 Requires at least: 5.9
 Tested up to: 6.9
-Stable tag: 1.0.0
+Stable tag: 1.0.1
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -25,6 +25,9 @@ This plugin is optional. The Mediamack Android app works with core WordPress RES
 3. Visit /wp-json/mediamack/v1/config to confirm it is responding.
 
 == Changelog ==
+
+= 1.0.1 =
+* Added private GitHub self-updater and Settings > Mediamack Mobile page.
 
 = 1.0.0 =
 * Initial release.
