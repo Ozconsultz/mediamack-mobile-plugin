@@ -1,0 +1,53 @@
+name: Release plugin
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Plugin version, for example 1.0.1'
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out plugin
+        uses: actions/checkout@v4
+
+      - name: Determine version
+        id: version
+        run: |
+          if [ -n "${{ github.event.inputs.version }}" ]; then
+            echo "value=${{ github.event.inputs.version }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "value=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build installable ZIP
+        run: |
+          set -euo pipefail
+          VERSION="${{ steps.version.outputs.value }}"
+          mkdir -p build/mediamack-mobile dist
+          cp mediamack-mobile.php uninstall.php readme.txt build/mediamack-mobile/
+          cp -R includes build/mediamack-mobile/
+          (cd build && zip -r "../dist/mediamack-mobile-plugin-${VERSION}.zip" mediamack-mobile)
+          unzip -l "dist/mediamack-mobile-plugin-${VERSION}.zip"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: mediamack-mobile-plugin
+          path: dist/*.zip
+
+      - name: Publish private GitHub release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.zip
+          generate_release_notes: true

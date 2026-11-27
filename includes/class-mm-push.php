@@ -1,0 +1,194 @@
+<?php
+/**
+ * Expo push notification registration and delivery.
+ *
+ * @package Mediamack_Mobile
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+final class MM_Push {
+
+	const NS = 'mediamack/v1';
+
+	/**
+	 * Registers hooks.
+	 */
+	public static function init() {
+		add_action( 'rest_api_init', array( __CLASS__, 'register_routes' ) );
+		add_action( 'transition_post_status', array( __CLASS__, 'on_publish' ), 10, 3 );
+	}
+
+	/**
+	 * Creates the device token table.
+	 */
+	public static function create_table() {
+		global $wpdb;
+
+		$table   = $wpdb->prefix . 'mediamack_push_tokens';
+		$collate = $wpdb->get_charset_collate();
+
+		$sql = "CREATE TABLE {$table} (
+			id bigint(20) unsigned NOT NULL AUTO_INCREMENT,
+			user_id bigint(20) unsigned NOT NULL,
+			token varchar(255) NOT NULL,
+			platform varchar(20) NOT NULL DEFAULT 'android',
+			created_at datetime NOT NULL,
+			PRIMARY KEY  (id),
+			UNIQUE KEY user_token (user_id, token),
+			KEY token (token)
+		) {$collate};";
+
+		require_once ABSPATH . 'wp-admin/includes/upgrade.php';
+		dbDelta( $sql );
+	}
+
+	/**
+	 * Registers push token routes.
+	 */
+	public static function register_routes() {
+		register_rest_route(
+			self::NS,
+			'/push/register',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( __CLASS__, 'register_token' ),
+				'permission_callback' => array( 'MM_Auth', 'is_authenticated' ),
+			)
+		);
+
+		register_rest_route(
+			self::NS,
+			'/push/unregister',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( __CLASS__, 'unregister_token' ),
+				'permission_callback' => array( 'MM_Auth', 'is_authenticated' ),
+			)
+		);
+	}
+
+	/**
+	 * Stores (or refreshes) a device push token for the current user.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function register_token( $request ) {
+		global $wpdb;
+
+		$token    = sanitize_text_field( (string) $request->get_param( 'token' ) );
+		$platform = sanitize_key( (string) $request->get_param( 'platform' ) );
+
+		if ( '' === $token || strlen( $token ) > 255 ) {
+			return new WP_Error( 'mm_invalid_token', __( 'Invalid push token.', 'mediamack-mobile' ), array( 'status' => 400 ) );
+		}
+
+		$wpdb->replace(
+			$wpdb->prefix . 'mediamack_push_tokens',
+			array(
+				'user_id'    => get_current_user_id(),
+				'token'      => $token,
+				'platform'   => in_array( $platform, array( 'android', 'ios', 'web' ), true ) ? $platform : 'android',
+				'created_at' => gmdate( 'Y-m-d H:i:s' ),
+			),
+			array( '%d', '%s', '%s', '%s' )
+		);
+
+		return rest_ensure_response( array( 'registered' => true ) );
+	}
+
+	/**
+	 * Removes a device token for the current user.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response
+	 */
+	public static function unregister_token( $request ) {
+		global $wpdb;
+
+		$token = sanitize_text_field( (string) $request->get_param( 'token' ) );
+		$wpdb->delete(
+			$wpdb->prefix . 'mediamack_push_tokens',
+			array(
+				'user_id' => get_current_user_id(),
+				'token'   => $token,
+			),
+			array( '%d', '%s' )
+		);
+
+		return rest_ensure_response( array( 'unregistered' => true ) );
+	}
+
+	/**
+	 * Sends a push when a post is published.
+	 *
+	 * @param string  $new_status New status.
+	 * @param string  $old_status Old status.
+	 * @param WP_Post $post       Post.
+	 */
+	public static function on_publish( $new_status, $old_status, $post ) {
+		if ( 'publish' !== $new_status || 'publish' === $old_status || 'post' !== $post->post_type ) {
+			return;
+		}
+
+		$body = wp_trim_words( strip_tags( (string) $post->post_content ), 20, '…' );
+		self::send(
+			get_the_title( $post ),
+			$body,
+			array(
+				'url'    => get_permalink( $post ),
+				'postId' => (int) $post->ID,
+			)
+		);
+	}
+
+	/**
+	 * Sends a notification to all registered devices in batches of 100.
+	 *
+	 * @param string $title Notification title.
+	 * @param string $body  Notification body.
+	 * @param array  $data  Custom data delivered with the notification.
+	 * @return int Number of batches accepted by Expo.
+	 */
+	public static function send( $title, $body, $data = array() ) {
+		global $wpdb;
+
+		$tokens = $wpdb->get_col( "SELECT DISTINCT token FROM {$wpdb->prefix}mediamack_push_tokens LIMIT 5000" ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		if ( empty( $tokens ) ) {
+			return 0;
+		}
+
+		$sent = 0;
+		foreach ( array_chunk( $tokens, 100 ) as $batch ) {
+			$messages = array();
+			foreach ( $batch as $token ) {
+				$messages[] = array(
+					'to'    => $token,
+					'title' => wp_strip_all_tags( $title ),
+					'body'  => wp_strip_all_tags( $body ),
+					'sound' => 'default',
+					'data'  => $data,
+				);
+			}
+
+			$response = wp_remote_post(
+				'https://exp.host/--/api/v2/push/send',
+				array(
+					'timeout' => 10,
+					'headers' => array(
+						'Accept'       => 'application/json',
+						'Content-Type' => 'application/json',
+					),
+					'body'    => wp_json_encode( $messages ),
+				)
+			);
+
+			if ( ! is_wp_error( $response ) && wp_remote_retrieve_response_code( $response ) < 300 ) {
+				++$sent;
+			}
+		}
+
+		return $sent;
+	}
+}
