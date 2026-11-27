@@ -24,7 +24,11 @@ if (Test-Path $zip) {
   Remove-Item $zip
 }
 
-Compress-Archive -Path $stage -DestinationPath $zip -CompressionLevel Optimal
+# Use bsdtar so entry names use forward slashes, as required by WordPress.
+& tar.exe -a -cf $zip -C (Split-Path -Parent $stage) (Split-Path -Leaf $stage)
+if ($LASTEXITCODE -ne 0) {
+  throw 'ZIP creation failed.'
+}
 
 Add-Type -AssemblyName System.IO.Compression.FileSystem
 $entries = [System.IO.Compression.ZipFile]::OpenRead($zip).Entries.FullName
