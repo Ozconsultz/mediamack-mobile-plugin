@@ -261,8 +261,8 @@ final class MM_Admin {
 						self::text_field( 'Google client secret', 'google_client_secret', '', 'google_client_secret', true, self::secret_hint( 'google' ) );
 						self::text_field( 'LinkedIn client ID', 'linkedin_client_id', MM_Settings::oauth_client_id( 'linkedin' ), 'linkedin_client_id' );
 						self::text_field( 'LinkedIn client secret', 'linkedin_client_secret', '', 'linkedin_client_secret', true, self::secret_hint( 'linkedin' ) );
-						self::text_field( 'Passkey handoff URL', 'passkey_url', MM_Settings::option( 'passkey_url' ), 'passkey_url' );
-						self::text_field( 'Telegram handoff URL', 'telegram_url', MM_Settings::option( 'telegram_url' ), 'telegram_url' );
+						self::text_field( 'Passkey handoff URL', 'passkey_url', MM_Settings::option( 'passkey_url' ), 'passkey_url', false, 'Leave blank to use the built-in handoff that drives the site’s Reviews Pro passkeys.' );
+						self::text_field( 'Telegram handoff URL', 'telegram_url', MM_Settings::option( 'telegram_url' ), 'telegram_url', false, 'Leave blank to use the built-in handoff that drives the site’s configured Telegram Login Widget.' );
 						self::text_field( 'Gistwheel bridge site URL', 'bridge_site_url', MM_Settings::bridge_site_url(), 'bridge_site_url' );
 						?>
 					</tbody>

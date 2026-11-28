@@ -17,13 +17,23 @@ final class MM_Settings {
 	 * @return array
 	 */
 	public static function app_config() {
+		$passkey_url  = self::option( 'passkey_url' );
+		$telegram_url = self::option( 'telegram_url' );
+
+		if ( '' === $passkey_url && self::passkey_available() ) {
+			$passkey_url = self::handoff_url( 'passkey' );
+		}
+		if ( '' === $telegram_url && self::telegram_available() ) {
+			$telegram_url = self::handoff_url( 'telegram' );
+		}
+
 		return array(
 			'features' => array(
 				'otp'      => self::otp_enabled(),
 				'google'   => '' !== self::oauth_client_id( 'google' ) && '' !== self::oauth_client_secret( 'google' ),
 				'linkedin' => '' !== self::oauth_client_id( 'linkedin' ) && '' !== self::oauth_client_secret( 'linkedin' ),
-				'passkey'  => self::has_constant( 'GWR_PASSKEY_ENABLED' ) || '' !== self::option( 'passkey_url' ),
-				'telegram' => self::has_constant( 'GWR_TELEGRAM_BOT_USERNAME' ) || '' !== self::option( 'telegram_url' ),
+				'passkey'  => self::passkey_available() || '' !== $passkey_url,
+				'telegram' => self::telegram_available() || '' !== $telegram_url,
 				'bridge'   => self::bridge_ready(),
 				'messages' => self::bridge_ready(),
 				'reviews'  => class_exists( 'GWR_Repository' ),
@@ -40,12 +50,12 @@ final class MM_Settings {
 				),
 				'otp'      => array( 'enabled' => self::otp_enabled() ),
 				'passkey'  => array(
-					'enabled' => self::has_constant( 'GWR_PASSKEY_ENABLED' ) || '' !== self::option( 'passkey_url' ),
-					'url'     => self::option( 'passkey_url' ),
+					'enabled' => self::passkey_available() || '' !== $passkey_url,
+					'url'     => $passkey_url,
 				),
 				'telegram' => array(
-					'enabled' => self::has_constant( 'GWR_TELEGRAM_BOT_USERNAME' ) || '' !== self::option( 'telegram_url' ),
-					'url'     => self::option( 'telegram_url' ),
+					'enabled' => self::telegram_available() || '' !== $telegram_url,
+					'url'     => $telegram_url,
 				),
 			),
 			'ads'      => array(
@@ -56,6 +66,47 @@ final class MM_Settings {
 				'interstitialId' => self::option( 'admob_interstitial_id' ),
 			),
 		);
+	}
+
+	/**
+	 * Whether the site's Reviews Pro passkey flow is available.
+	 *
+	 * Reviews Pro enables passkeys by loading its GWR_Passkeys class; it does
+	 * not require a wp-config constant. Availability checks must follow the
+	 * owning plugin rather than an app-specific flag.
+	 *
+	 * @return bool
+	 */
+	public static function passkey_available() {
+		if ( function_exists( 'gwrp_passkeys_enabled' ) ) {
+			return (bool) gwrp_passkeys_enabled();
+		}
+		return class_exists( 'GWR_Passkeys' );
+	}
+
+	/**
+	 * Whether the site's Telegram Login Widget flow is available.
+	 *
+	 * @return bool
+	 */
+	public static function telegram_available() {
+		// Reviews Pro owns this feature. Trust its browser-safe config when it
+		// is loaded so a username without a bot token is not treated as usable.
+		if ( function_exists( 'gwrp_telegram_auth_config' ) ) {
+			$config = (array) gwrp_telegram_auth_config();
+			return ! empty( $config['enabled'] ) && ! empty( $config['bot_username'] );
+		}
+		return self::has_constant( 'GWR_TELEGRAM_BOT_USERNAME' ) || '' !== self::option( 'telegram_url' );
+	}
+
+	/**
+	 * Built-in app handoff URL used when no custom URL is configured.
+	 *
+	 * @param string $provider Provider key.
+	 * @return string
+	 */
+	public static function handoff_url( $provider ) {
+		return add_query_arg( array( 'mmapp_auth' => sanitize_key( $provider ) ), home_url( '/' ) );
 	}
 
 	/**

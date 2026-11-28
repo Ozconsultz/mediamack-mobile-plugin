@@ -3,7 +3,7 @@ Contributors: Ozconsultz
 Tags: mediamack, mobile, android, rest-api, authentication
 Requires at least: 5.9
 Tested up to: 6.9
-Stable tag: 1.2.0
+Stable tag: 1.3.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -11,12 +11,13 @@ Companion plugin for the Mediamack Android app: token authentication, native sig
 
 == Description ==
 
-This plugin is optional for reading public content, but version 1.1.0 or later is required for the Mediamack app features. Version 1.2.0 adds app-verifiable social login state and a combined editorial/community review feed. When active, it adds:
+This plugin is optional for reading public content, but version 1.1.0 or later is required for the Mediamack app features. Version 1.2.0 adds app-verifiable social login state and a combined editorial/community review feed. Version 1.3.0 adds native-app handoffs for the site's existing passkey and Telegram sign-in flows. When active, it adds:
 
 * Bearer-token authentication accepted by core WordPress and Gistwheel REST endpoints
 * In-app registration when WordPress allows registration
 * Email one-time-code sign-in that reuses the existing Reviews Pro email login when available
 * Server-side Google/LinkedIn code exchange using the site's GWR_* credentials or gwr_social_auth_config filter
+* Browser handoffs that reuse Reviews Pro WebAuthn passkeys and the Telegram Login Widget, returning a signed app session
 * Bridge-token upgrade for Gistwheel messages, with the shared secret kept on the server
 * Full review detail with rating criteria, media and aggregate rating
 * Combined editorial and community review feed at /wp-json/mediamack/v1/app/reviews
@@ -37,7 +38,11 @@ The plugin reads from existing plugins through availability checks. It never edi
 
 = Does this call the login plugins already configured on the site? =
 
-Yes. Social sign-in reads the same GWR_GOOGLE_* and GWR_LINKEDIN_* constants and gwr_social_auth_config filter used by Reviews Pro. Email OTP delegates to Reviews Pro's existing email login when available. The REST endpoints wrap those flows in plugin tokens that a native app can use.
+Yes. Social sign-in reads the same GWR_GOOGLE_* and GWR_LINKEDIN_* constants and gwr_social_auth_config filter used by Reviews Pro. Email OTP delegates to Reviews Pro's existing email login when available. Passkey and Telegram handoffs run the same Reviews Pro WebAuthn and Telegram widget flows in the browser, then return a plugin token to the app. The REST endpoints wrap those flows in tokens that a native app can use.
+
+= Does the app need its own passkey or Telegram credentials? =
+
+No. Passkey availability comes from Reviews Pro's GWR_Passkeys class. Telegram uses the site's existing GWR_TELEGRAM_BOT_USERNAME and GWR_TELEGRAM_BOT_TOKEN configuration. The app only receives a usable handoff URL when those website flows are actually enabled. Telegram login still requires an account that was first created with email or a supported social provider and then linked to Telegram.
 
 = Do I need the Gistwheel Mobile Bridge plugin? =
 
@@ -48,6 +53,11 @@ Only for messages and bridge-backed features. Install and activate the private b
 Fill the AdMob app ID and ad unit IDs in Settings > Mediamack Mobile > Quick setup > Ad spaces, then enable Send ad configuration to the app. The native app still needs the AdMob SDK and app ID in its build before real ads render.
 
 == Changelog ==
+
+= 1.3.0 =
+* Added `?mmapp_auth=passkey|telegram` browser handoffs that drive the existing Reviews Pro WebAuthn and Telegram Login Widget flows and return a signed plugin-token session to `mediamack://auth`.
+* Detected passkey availability from `gwrp_passkeys_enabled()`/`GWR_Passkeys` and Telegram availability from `gwrp_telegram_auth_config()`, instead of app-specific or wp-config-only flags.
+* Published usable built-in handoff URLs in `/wp-json/mediamack/v1/config` when the custom handoff URL fields are blank, so the app can show working passkey and Telegram buttons.
 
 = 1.2.0 =
 * Added optional app-generated `state` to `POST /mediamack/v1/auth/social-start`, returned in the response and echoed with the provider in every `mediamack://auth` callback for verification.
