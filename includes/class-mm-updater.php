@@ -16,6 +16,7 @@ final class MM_Updater {
 	const ERROR_OPTION     = 'mediamack_mobile_update_error';
 	const RELEASE_TRANSIENT = 'mediamack_mobile_release';
 	const CACHE_SECONDS    = 6 * HOUR_IN_SECONDS;
+	const ASSET_PATH_PREFIX = '/repos/Ozconsultz/mediamack-mobile-plugin/releases/assets/';
 
 	/**
 	 * Registers update hooks.
@@ -24,6 +25,7 @@ final class MM_Updater {
 		add_filter( 'pre_set_site_transient_update_plugins', array( __CLASS__, 'inject_update' ) );
 		add_filter( 'plugins_api', array( __CLASS__, 'plugin_information' ), 10, 3 );
 		add_filter( 'http_request_args', array( __CLASS__, 'authorize_asset_download' ), 10, 2 );
+		add_action( 'requests-requests.before_redirect', array( __CLASS__, 'strip_auth_on_redirect' ), 10, 5 );
 	}
 
 	/**
@@ -129,7 +131,12 @@ final class MM_Updater {
 			foreach ( $data['assets'] as $asset ) {
 				$name = isset( $asset['name'] ) ? (string) $asset['name'] : '';
 				if ( 0 === strpos( $name, 'mediamack-mobile-plugin-' ) && '.zip' === substr( strtolower( $name ), -4 ) ) {
-					$asset_url = isset( $asset['browser_download_url'] ) ? (string) $asset['browser_download_url'] : '';
+					// Private releases require the REST asset URL with an authenticated request.
+					// The browser_download_url intentionally returns 404 without a public release.
+					$asset_url = isset( $asset['url'] ) ? (string) $asset['url'] : '';
+					if ( '' === $asset_url && isset( $asset['browser_download_url'] ) ) {
+						$asset_url = (string) $asset['browser_download_url'];
+					}
 					break;
 				}
 			}
@@ -264,21 +271,56 @@ final class MM_Updater {
 		}
 
 		$host = strtolower( $parts['host'] );
-		if ( 'github.com' !== $host ) {
+		if ( 'api.github.com' !== $host ) {
 			return $args;
 		}
-		// Only release asset downloads need this filter. The REST API request in
-		// fetch_release() sets its own JSON Accept header and Authorization.
-		if ( false === strpos( $parts['path'], '/' . self::REPO . '/releases/download/' ) ) {
+		// Only this plugin's REST asset endpoint needs the token. The release
+		// metadata request in fetch_release() sets its own JSON Accept header.
+		if ( 0 !== strpos( $parts['path'], self::ASSET_PATH_PREFIX ) ) {
+			return $args;
+		}
+		$asset_id = substr( $parts['path'], strlen( self::ASSET_PATH_PREFIX ) );
+		if ( '' === $asset_id || ! ctype_digit( $asset_id ) ) {
 			return $args;
 		}
 
 		if ( ! isset( $args['headers'] ) || ! is_array( $args['headers'] ) ) {
 			$args['headers'] = array();
 		}
-		$args['headers']['Authorization'] = 'Bearer ' . $token;
-		$args['headers']['Accept']        = 'application/octet-stream';
+		$args['headers']['Authorization']        = 'Bearer ' . $token;
+		$args['headers']['Accept']               = 'application/octet-stream';
+		$args['headers']['X-GitHub-Api-Version'] = '2022-11-28';
 		return $args;
+	}
+
+	/**
+	 * Removes the GitHub token before Requests follows an asset redirect.
+	 *
+	 * GitHub redirects release assets to release-assets.githubusercontent.com.
+	 * The signed redirect URL does not need the token, and forwarding it would
+	 * leak the credential to a different host.
+	 *
+	 * @param string $location Redirect target (by reference).
+	 * @param array  $headers  Request headers (by reference).
+	 * @param mixed  $data     Request body (by reference).
+	 * @param array  $options  Request options (by reference).
+	 * @param object $response Redirect response.
+	 * @return void
+	 */
+	public static function strip_auth_on_redirect( &$location, &$headers, &$data, &$options, $response ) {
+		$parts = wp_parse_url( (string) $location );
+		if ( is_array( $parts ) && ! empty( $parts['host'] ) && 'api.github.com' === strtolower( $parts['host'] ) ) {
+			return;
+		}
+
+		if ( ! is_array( $headers ) ) {
+			return;
+		}
+		foreach ( array_keys( $headers ) as $key ) {
+			if ( is_string( $key ) && 0 === strcasecmp( 'Authorization', $key ) ) {
+				unset( $headers[ $key ] );
+			}
+		}
 	}
 
 	/**

@@ -1,10 +1,10 @@
 # Mediamack Mobile — WordPress companion plugin
 
-Private companion plugin for the public [Mediamack Android app](https://github.com/Ozconsultz/mediamack-mobile). The app works with core WordPress REST APIs without it, but version **1.1.0** is required for the v1.2.0 app features: native full review details, email OTP, social exchange, bridge-token upgrade and server-driven configuration.
+Private companion plugin for the public [Mediamack Android app](https://github.com/Ozconsultz/mediamack-mobile). The app works with core WordPress REST APIs without it, but version **1.1.0 or later** is required for the v1.2.0 app features: native full review details, email OTP, social exchange, bridge-token upgrade and server-driven configuration. Version **1.1.1** is recommended because it fixes private self-updates.
 
 ## Install
 
-1. Download `mediamack-mobile-plugin-1.1.0.zip` from this repository's private **Releases** page.
+1. Download `mediamack-mobile-plugin-1.1.1.zip` from this repository's private **Releases** page.
 2. In WordPress, go to **Plugins → Add New → Upload Plugin** and upload that ZIP.
 3. Activate **Mediamack Mobile**.
 4. Open **Settings → Mediamack Mobile → Quick setup** and follow the Ready / Action needed table.
@@ -91,17 +91,19 @@ Version 1.0.1 added a WordPress admin updater for this private repository.
 2. Paste a GitHub fine-grained personal access token with **Contents: Read-only** access to `Ozconsultz/mediamack-mobile-plugin`. A classic token with `repo` scope also works.
 3. Click **Save token**, then **Check for updates**.
 
-The token is encrypted with the site's `AUTH_KEY` before being stored. It is only sent to GitHub for this repository and its release assets. Normal plugin updates then appear on **Plugins → Installed Plugins**. Releases are cached for six hours.
+The token is encrypted with the site's `AUTH_KEY` before being stored. It is only sent to GitHub's REST API for this repository and its release assets, and it is stripped before GitHub redirects the asset download to its CDN. Normal plugin updates then appear on **Plugins → Installed Plugins**. Releases are cached for six hours.
+
+Version 1.1.1 fixed installs that reported "not found" after WordPress detected an available update: private release browser URLs return 404, so the updater now uses the authenticated REST asset URL.
 
 The first install of the updater version is manual because the updater has to exist before it can update itself. Future releases can be installed from WP Admin.
 
 ## Build an installable ZIP locally
 
 ```powershell
-powershell -File scripts/build-zip.ps1 -Version 1.1.0
+powershell -File scripts/build-zip.ps1 -Version 1.1.1
 ```
 
-The generated ZIP is written to `dist/mediamack-mobile-plugin-1.1.0.zip` with this required structure:
+The generated ZIP is written to `dist/mediamack-mobile-plugin-1.1.1.zip` with this required structure:
 
 ```text
 mediamack-mobile/mediamack-mobile.php
@@ -115,7 +117,7 @@ WordPress rejects ZIPs with an extra outer folder such as `wordpress-plugin/medi
 Push a tag:
 
 ```bash
-git tag v1.1.0 && git push origin v1.1.0
+git tag v1.1.1 && git push origin v1.1.1
 ```
 
 The `Release plugin` workflow builds the installable ZIP and attaches it to the private GitHub release.
