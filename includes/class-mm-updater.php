@@ -17,6 +17,7 @@ final class MM_Updater {
 	const RELEASE_TRANSIENT = 'mediamack_mobile_release';
 	const CACHE_SECONDS    = 6 * HOUR_IN_SECONDS;
 	const ASSET_PATH_PREFIX = '/repos/Ozconsultz/mediamack-mobile-plugin/releases/assets/';
+	const VERSION_OPTION   = 'mediamack_mobile_updater_version';
 
 	/**
 	 * Registers update hooks.
@@ -26,6 +27,40 @@ final class MM_Updater {
 		add_filter( 'plugins_api', array( __CLASS__, 'plugin_information' ), 10, 3 );
 		add_filter( 'http_request_args', array( __CLASS__, 'authorize_asset_download' ), 10, 2 );
 		add_action( 'requests-requests.before_redirect', array( __CLASS__, 'strip_auth_on_redirect' ), 10, 5 );
+		add_action( 'admin_init', array( __CLASS__, 'maybe_refresh_update_cache' ) );
+	}
+
+	/**
+	 * Clears cached update data when this plugin is activated or upgraded.
+	 *
+	 * @return void
+	 */
+	public static function activate() {
+		self::clear_update_cache();
+		update_option( self::VERSION_OPTION, MEDIAMACK_MOBILE_VERSION, false );
+	}
+
+	/**
+	 * Clears stale release and WordPress update transients.
+	 *
+	 * @return void
+	 */
+	public static function clear_update_cache() {
+		delete_site_transient( self::RELEASE_TRANSIENT );
+		delete_site_transient( 'update_plugins' );
+		delete_option( self::ERROR_OPTION );
+	}
+
+	/**
+	 * Refreshes the update cache once after a plugin version change.
+	 *
+	 * @return void
+	 */
+	public static function maybe_refresh_update_cache() {
+		if ( (string) get_option( self::VERSION_OPTION, '' ) === MEDIAMACK_MOBILE_VERSION ) {
+			return;
+		}
+		self::activate();
 	}
 
 	/**

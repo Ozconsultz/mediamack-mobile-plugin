@@ -3,7 +3,7 @@ Contributors: Ozconsultz
 Tags: mediamack, mobile, android, rest-api, authentication
 Requires at least: 5.9
 Tested up to: 6.9
-Stable tag: 1.1.1
+Stable tag: 1.1.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -11,7 +11,7 @@ Companion plugin for the Mediamack Android app: token authentication, native sig
 
 == Description ==
 
-This plugin is optional for reading public content, but version 1.1.0 or later is required for the Mediamack app 1.2.0 features. Version 1.1.1 fixes private self-updates. When active, it adds:
+This plugin is optional for reading public content, but version 1.1.0 or later is required for the Mediamack app 1.2.0 features. Version 1.1.2 fixes private self-updates and stale update-cache errors. When active, it adds:
 
 * Bearer-token authentication accepted by core WordPress and Gistwheel REST endpoints
 * In-app registration when WordPress allows registration
@@ -47,6 +47,9 @@ Only for messages and bridge-backed features. Install and activate the private b
 Fill the AdMob app ID and ad unit IDs in Settings > Mediamack Mobile > Quick setup > Ad spaces, then enable Send ad configuration to the app. The native app still needs the AdMob SDK and app ID in its build before real ads render.
 
 == Changelog ==
+
+= 1.1.2 =
+* Cleared stale WordPress update transients on activation/upgrade so "Download failed. Not Found" cannot persist from an older package URL.
 
 = 1.1.1 =
 * Fixed private self-updates failing with "not found" by using GitHub's authenticated REST asset URL.
