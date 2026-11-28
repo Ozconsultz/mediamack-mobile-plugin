@@ -3,7 +3,7 @@ Contributors: Ozconsultz
 Tags: mediamack, mobile, android, rest-api, authentication
 Requires at least: 5.9
 Tested up to: 6.9
-Stable tag: 1.1.4
+Stable tag: 1.2.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -11,7 +11,7 @@ Companion plugin for the Mediamack Android app: token authentication, native sig
 
 == Description ==
 
-This plugin is optional for reading public content, but version 1.1.0 or later is required for the Mediamack app features. Version 1.1.4 adds server-managed social login that reuses the site's registered OAuth callback. When active, it adds:
+This plugin is optional for reading public content, but version 1.1.0 or later is required for the Mediamack app features. Version 1.2.0 adds app-verifiable social login state and a combined editorial/community review feed. When active, it adds:
 
 * Bearer-token authentication accepted by core WordPress and Gistwheel REST endpoints
 * In-app registration when WordPress allows registration
@@ -19,6 +19,7 @@ This plugin is optional for reading public content, but version 1.1.0 or later i
 * Server-side Google/LinkedIn code exchange using the site's GWR_* credentials or gwr_social_auth_config filter
 * Bridge-token upgrade for Gistwheel messages, with the shared secret kept on the server
 * Full review detail with rating criteria, media and aggregate rating
+* Combined editorial and community review feed at /wp-json/mediamack/v1/app/reviews
 * Remote feature flags, provider config and ad settings at /wp-json/mediamack/v1/config
 * Upload permission for token-authenticated app users so reviews can include photos
 * Expo push-token registration and push notifications on new posts
@@ -47,6 +48,11 @@ Only for messages and bridge-backed features. Install and activate the private b
 Fill the AdMob app ID and ad unit IDs in Settings > Mediamack Mobile > Quick setup > Ad spaces, then enable Send ad configuration to the app. The native app still needs the AdMob SDK and app ID in its build before real ads render.
 
 == Changelog ==
+
+= 1.2.0 =
+* Added optional app-generated `state` to `POST /mediamack/v1/auth/social-start`, returned in the response and echoed with the provider in every `mediamack://auth` callback for verification.
+* Added public `GET /mediamack/v1/app/reviews`, a paginated feed combining editorial WordPress reviews with approved community reviews from Reviews Pro.
+* Added a `targetPost` object and review permalink to `GET /mediamack/v1/app/reviews/{id}` without breaking existing response fields.
 
 = 1.1.4 =
 * Added `POST /mediamack/v1/auth/social-start`, which builds an authorization URL using the callback URL already registered with Google and LinkedIn by Reviews Pro.

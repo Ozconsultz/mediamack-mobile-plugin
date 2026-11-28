@@ -1,10 +1,10 @@
 # Mediamack Mobile — WordPress companion plugin
 
-Private companion plugin for the public [Mediamack Android app](https://github.com/Ozconsultz/mediamack-mobile). The app works with core WordPress REST APIs without it, but the companion plugin is required for native full review details, email OTP, server-managed social login, bridge-token upgrade and server-driven configuration. Version **1.1.4** is required for social login because it reuses the site's already-registered OAuth callback URL.
+Private companion plugin for the public [Mediamack Android app](https://github.com/Ozconsultz/mediamack-mobile). The app works with core WordPress REST APIs without it, but the companion plugin is required for native full review details, email OTP, server-managed social login, bridge-token upgrade and server-driven configuration. Version **1.2.0** is required for app-verifiable social login and the combined review feed because it reuses the site's already-registered OAuth callback URL.
 
 ## Install
 
-1. Download `mediamack-mobile-plugin-1.1.4.zip` from this repository's private **Releases** page.
+1. Download `mediamack-mobile-plugin-1.2.0.zip` from this repository's private **Releases** page.
 2. In WordPress, go to **Plugins → Add New → Upload Plugin** and upload that ZIP.
 3. Activate **Mediamack Mobile**.
 4. Open **Settings → Mediamack Mobile → Quick setup** and follow the Ready / Action needed table.
@@ -47,7 +47,7 @@ Never paste `BRIDGE_SECRET` here. It belongs in `wp-config.php` or the bridge pl
 
 Client IDs are exposed in `/mediamack/v1/config` so the app knows which provider is configured. Client secrets stay on the server.
 
-For native sign-in the app calls `POST /mediamack/v1/auth/social-start` with `{ "provider": "google" }`. The plugin creates a one-time `mmapp_` state, stores it in a ten-minute transient and returns an authorization URL whose `redirect_uri` is the web callback already registered by Reviews Pro (`/?gwr_oauth=google` or `/?gwr_oauth=linkedin`). Google also receives an S256 PKCE challenge; the verifier stays on the server.
+For native sign-in the app calls `POST /mediamack/v1/auth/social-start` with `{ "provider": "google" }` and may supply its own `mmapp_` state. The plugin creates or accepts a one-time state, stores it in a ten-minute transient and returns an authorization URL whose `redirect_uri` is the web callback already registered by Reviews Pro (`/?gwr_oauth=google` or `/?gwr_oauth=linkedin`). Google also receives an S256 PKCE challenge; the verifier stays on the server.
 
 After the provider redirects back to that web URL, this plugin consumes only callbacks whose `state` begins with `mmapp_` and matches a valid transient. It exchanges the code, issues a normal Mediamack token session and redirects to `mediamack://auth` with the token and user fields. Website social logins have no `mmapp_` state and are left entirely to Reviews Pro.
 
@@ -68,10 +68,11 @@ This keeps the site's email template, expiry and registration policy intact whil
 | `GET` | `/mediamack/v1/config` | Public | Site info + `features`, `auth`, `ads` |
 | `POST` | `/mediamack/v1/auth/otp/request` | Public | `{ "email": "..." }` → `{ sent, message, expiresIn, source? }` |
 | `POST` | `/mediamack/v1/auth/otp/verify` | Public | `{ "email": "...", "code": "000000" }` → plugin session |
-| `POST` | `/mediamack/v1/auth/social-start` | Public | `{ "provider": "google" }` → `{ authorizationUrl, provider, expiresIn }` |
+| `POST` | `/mediamack/v1/auth/social-start` | Public | `{ "provider": "google", "state"?: "mmapp_..." }` → `{ authorizationUrl, provider, state, expiresIn }` |
 | `POST` | `/mediamack/v1/auth/social-exchange` | Public | `{ provider, credential: { code, codeVerifier?, redirectUri }, redirectUri }` → plugin session with `mode: "token"` (legacy direct flow) |
 | `POST` | `/mediamack/v1/auth/bridge-token` | Plugin bearer token | → `{ token, expiresAt, user? }` |
-| `GET` | `/mediamack/v1/app/reviews/{id}` | Public, with owner/admin visibility for unreviewed items | `{ review, aggregate }` including criteria, media and aggregate rating |
+| `GET` | `/mediamack/v1/app/reviews` | Public | Combined editorial/community feed with `items`, `page`, `per_page`, `total`, `totalPages` |
+| `GET` | `/mediamack/v1/app/reviews/{id}` | Public, with owner/admin visibility for unreviewed items | `{ review, aggregate, targetPost }` including criteria, media, permalink and aggregate rating |
 
 The bridge-token endpoint signs an SSO payload with the shared secret and sends it by server-to-server POST to `/wp-json/gistwheel-bridge/v1/auth/sso-exchange` on the site set in **Settings → Mediamack Mobile → Gistwheel bridge site URL** (or the `GISTWHEEL_SITE_URL` constant; default `https://gistwheel.com`). The bridge plugin itself runs on that site, not on the Mediamack site. The secret never leaves the server and bridge tokens are not accepted on `/mediamack/v1`, `/gistwheel/v1` or `/wp/v2`.
 
@@ -98,17 +99,17 @@ Version 1.0.1 added a WordPress admin updater for this private repository.
 
 The token is encrypted with the site's `AUTH_KEY` before being stored. It is only sent to GitHub's REST API for this repository and its release assets, and it is stripped before GitHub redirects the asset download to its CDN. Normal plugin updates then appear on **Plugins → Installed Plugins**. Releases are cached for six hours.
 
-Version 1.1.1 fixed installs that reported "not found" after WordPress detected an available update: private release browser URLs return 404, so the updater now uses the authenticated REST asset URL. Version 1.1.2 additionally clears stale update transients on activation/upgrade. Version 1.1.3 reports the bridge as ready from `BRIDGE_SECRET` alone; the bridge plugin itself belongs on the Gistwheel site. Version 1.1.4 adds server-managed social login so the app uses the same registered Google/LinkedIn callback URL as the website.
+Version 1.1.1 fixed installs that reported "not found" after WordPress detected an available update: private release browser URLs return 404, so the updater now uses the authenticated REST asset URL. Version 1.1.2 additionally clears stale update transients on activation/upgrade. Version 1.1.3 reports the bridge as ready from `BRIDGE_SECRET` alone; the bridge plugin itself belongs on the Gistwheel site. Version 1.1.4 adds server-managed social login so the app uses the same registered Google/LinkedIn callback URL as the website. Version 1.2.0 lets the app supply and verify the OAuth state and serves a combined editorial/community review feed.
 
 The first install of the updater version is manual because the updater has to exist before it can update itself. Future releases can be installed from WP Admin.
 
 ## Build an installable ZIP locally
 
 ```powershell
-powershell -File scripts/build-zip.ps1 -Version 1.1.4
+powershell -File scripts/build-zip.ps1 -Version 1.2.0
 ```
 
-The generated ZIP is written to `dist/mediamack-mobile-plugin-1.1.4.zip` with this required structure:
+The generated ZIP is written to `dist/mediamack-mobile-plugin-1.2.0.zip` with this required structure:
 
 ```text
 mediamack-mobile/mediamack-mobile.php
@@ -122,7 +123,7 @@ WordPress rejects ZIPs with an extra outer folder such as `wordpress-plugin/medi
 Push a tag:
 
 ```bash
-git tag v1.1.4 && git push origin v1.1.4
+git tag v1.2.0 && git push origin v1.2.0
 ```
 
 The `Release plugin` workflow builds the installable ZIP and attaches it to the private GitHub release.

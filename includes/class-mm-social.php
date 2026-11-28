@@ -5,8 +5,8 @@
  * The app never sends a custom-scheme redirect URI to Google or LinkedIn.
  * Instead it asks this plugin for an authorization URL that uses the callback
  * URL already registered by Reviews Pro on this site. Provider secrets stay
- * on the server. The callback exchanges the code, issues a normal Mediamack
- * plugin session and redirects back to the app with `mediamack://auth`.
+ * on the server. The app may supply its own `mmapp_` state and verify the same
+ * value in the final `mediamack://auth` redirect.
  *
  * @package Mediamack_Mobile
  */
@@ -52,6 +52,10 @@ final class MM_Social {
 						'required' => true,
 						'type'     => 'string',
 					),
+					'state'    => array(
+						'required' => false,
+						'type'     => 'string',
+					),
 				),
 			)
 		);
@@ -94,8 +98,17 @@ final class MM_Social {
 			return self::error( 'mm_social_not_configured', __( 'This provider is not configured on the website.', 'mediamack-mobile' ), 503 );
 		}
 
+		$requested_state = $request->get_param( 'state' );
+		if ( null !== $requested_state ) {
+			if ( ! self::valid_state( $requested_state ) ) {
+				return self::error( 'mm_social_invalid_state', __( 'The sign-in state is invalid. Please try again.', 'mediamack-mobile' ), 400 );
+			}
+			$state = $requested_state;
+		} else {
+			$state = self::STATE_PREFIX . wp_generate_password( 32, false, false );
+		}
+
 		$redirect_uri = self::app_callback_url( $provider );
-		$state        = self::STATE_PREFIX . wp_generate_password( 32, false, false );
 		$verifier     = 'google' === $provider ? wp_generate_password( 64, false, false ) : '';
 
 		set_transient(
@@ -130,6 +143,7 @@ final class MM_Social {
 			array(
 				'authorizationUrl' => $url,
 				'provider'         => $provider,
+				'state'            => $state,
 				'expiresIn'        => self::STATE_TTL,
 			)
 		);
@@ -166,11 +180,15 @@ final class MM_Social {
 		$data          = get_transient( $transient_key );
 		delete_transient( $transient_key );
 
+		$callback_state = substr( $state, 0, 64 );
+
 		if ( ! is_array( $data ) || empty( $data['provider'] ) || $data['provider'] !== $provider ) {
 			self::redirect_to_app(
 				array(
-					'error'   => 'mm_social_invalid_state',
-					'message' => __( 'That sign-in request expired or was already used. Please try again.', 'mediamack-mobile' ),
+					'state'    => $callback_state,
+					'provider' => $provider,
+					'error'    => 'mm_social_invalid_state',
+					'message'  => __( 'That sign-in request expired or was already used. Please try again.', 'mediamack-mobile' ),
 				)
 			);
 		}
@@ -179,8 +197,10 @@ final class MM_Social {
 		if ( ! empty( $_GET['error'] ) ) {
 			self::redirect_to_app(
 				array(
-					'error'   => 'mm_social_provider_error',
-					'message' => __( 'The sign-in provider could not complete the request. Please try again.', 'mediamack-mobile' ),
+					'state'    => $callback_state,
+					'provider' => $provider,
+					'error'    => 'mm_social_provider_error',
+					'message'  => __( 'The sign-in provider could not complete the request. Please try again.', 'mediamack-mobile' ),
 				)
 			);
 		}
@@ -190,8 +210,10 @@ final class MM_Social {
 		if ( '' === $code ) {
 			self::redirect_to_app(
 				array(
-					'error'   => 'mm_social_missing_code',
-					'message' => __( 'The sign-in response did not include an authorization code.', 'mediamack-mobile' ),
+					'state'    => $callback_state,
+					'provider' => $provider,
+					'error'    => 'mm_social_missing_code',
+					'message'  => __( 'The sign-in response did not include an authorization code.', 'mediamack-mobile' ),
 				)
 			);
 		}
@@ -203,8 +225,10 @@ final class MM_Social {
 		if ( is_wp_error( $session ) ) {
 			self::redirect_to_app(
 				array(
-					'error'   => $session->get_error_code(),
-					'message' => $session->get_error_message(),
+					'state'    => $callback_state,
+					'provider' => $provider,
+					'error'    => $session->get_error_code(),
+					'message'  => $session->get_error_message(),
 				)
 			);
 		}
@@ -213,6 +237,8 @@ final class MM_Social {
 
 		self::redirect_to_app(
 			array(
+				'state'        => $callback_state,
+				'provider'     => $provider,
 				'token'        => (string) ( $session['accessToken'] ?? '' ),
 				'refreshToken' => (string) ( $session['refreshToken'] ?? '' ),
 				'id'           => (int) ( $user['id'] ?? 0 ),
@@ -313,6 +339,9 @@ final class MM_Social {
 	/**
 	 * Redirects back to the native app with a session or a safe error.
 	 *
+	 * Callers include the OAuth state and provider so the app can verify that
+	 * the callback belongs to its own request.
+	 *
 	 * WordPress' wp_safe_redirect() intentionally blocks custom schemes, so
 	 * wp_redirect() is used with an already-encoded URL. wp_sanitize_redirect()
 	 * preserves the scheme and query string.
@@ -345,6 +374,25 @@ final class MM_Social {
 	private static function supported_provider( $provider ) {
 		$provider = sanitize_key( $provider );
 		return in_array( $provider, array( 'google', 'linkedin' ), true ) ? $provider : '';
+	}
+
+	/**
+	 * Validates an app-supplied OAuth state without echoing it in errors.
+	 *
+	 * @param mixed $state Candidate state.
+	 * @return bool
+	 */
+	private static function valid_state( $state ) {
+		if ( ! is_string( $state ) ) {
+			return false;
+		}
+
+		$length = strlen( $state );
+		if ( $length <= strlen( self::STATE_PREFIX ) || $length > 64 ) {
+			return false;
+		}
+
+		return 1 === preg_match( '/\Ammapp_[A-Za-z0-9_-]{1,58}\z/', $state );
 	}
 
 	/**
