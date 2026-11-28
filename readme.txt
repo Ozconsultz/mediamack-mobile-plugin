@@ -3,28 +3,58 @@ Contributors: Ozconsultz
 Tags: mediamack, mobile, android, rest-api, authentication
 Requires at least: 5.9
 Tested up to: 6.9
-Stable tag: 1.0.2
+Stable tag: 1.1.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
-Companion plugin for the Mediamack Android app: token authentication, app configuration and Expo push registration.
+Companion plugin for the Mediamack Android app: token authentication, native sign-in, full review data, app configuration, ad settings and Expo push registration.
 
 == Description ==
 
-This plugin is optional. The Mediamack Android app works with core WordPress REST APIs and WordPress Application Passwords without it. When active, it adds:
+This plugin is optional for reading public content, but version 1.1.0 is required for the Mediamack app 1.2.0 features. When active, it adds:
 
 * Bearer-token authentication accepted by core WordPress and Gistwheel REST endpoints
 * In-app registration when WordPress allows registration
+* Email one-time-code sign-in that reuses the existing Reviews Pro email login when available
+* Server-side Google/LinkedIn code exchange using the site's GWR_* credentials or gwr_social_auth_config filter
+* Bridge-token upgrade for Gistwheel messages, with the shared secret kept on the server
+* Full review detail with rating criteria, media and aggregate rating
+* Remote feature flags, provider config and ad settings at /wp-json/mediamack/v1/config
 * Upload permission for token-authenticated app users so reviews can include photos
 * Expo push-token registration and push notifications on new posts
+
+The plugin reads from existing plugins through availability checks. It never edits WordPress core, themes, BuddyNext, Jetonomy, WPMediaVerse or Reviews Pro, and it never writes to their tables.
 
 == Installation ==
 
 1. Upload the plugin ZIP through Plugins > Add New > Upload Plugin.
 2. Activate Mediamack Mobile.
-3. Visit /wp-json/mediamack/v1/config to confirm it is responding.
+3. Visit Settings > Mediamack Mobile > Quick setup and follow the status table.
+4. Visit /wp-json/mediamack/v1/config to confirm it is responding.
+
+== Frequently Asked Questions ==
+
+= Does this call the login plugins already configured on the site? =
+
+Yes. Social sign-in reads the same GWR_GOOGLE_* and GWR_LINKEDIN_* constants and gwr_social_auth_config filter used by Reviews Pro. Email OTP delegates to Reviews Pro's existing email login when available. The REST endpoints wrap those flows in plugin tokens that a native app can use.
+
+= Do I need the Gistwheel Mobile Bridge plugin? =
+
+Only for messages and bridge-backed features. Install and activate the private bridge plugin and set BRIDGE_SECRET in wp-config.php.
+
+= How do I activate ads? =
+
+Fill the AdMob app ID and ad unit IDs in Settings > Mediamack Mobile > Quick setup > Ad spaces, then enable Send ad configuration to the app. The native app still needs the AdMob SDK and app ID in its build before real ads render.
 
 == Changelog ==
+
+= 1.1.0 =
+* Added Quick setup admin page with automatic status checks for every integration.
+* Added REST email OTP request/verify that reuses Reviews Pro email login when available.
+* Added server-side Google/LinkedIn social exchange using the site's configured credentials.
+* Added bridge-token endpoint for Gistwheel messages.
+* Added full review detail endpoint with criteria, media and aggregate rating.
+* Added features, auth and ads sections to /mediamack/v1/config.
 
 = 1.0.2 =
 * Fixed GitHub API requests being sent with the wrong Accept header.

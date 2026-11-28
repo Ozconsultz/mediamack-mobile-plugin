@@ -1,23 +1,107 @@
 # Mediamack Mobile — WordPress companion plugin
 
-Private companion plugin for the public [Mediamack Android app](https://github.com/Ozconsultz/mediamack-mobile). The app works without it, but this plugin enables in-app registration, native photo uploads and push notifications.
+Private companion plugin for the public [Mediamack Android app](https://github.com/Ozconsultz/mediamack-mobile). The app works with core WordPress REST APIs without it, but version **1.1.0** is required for the v1.2.0 app features: native full review details, email OTP, social exchange, bridge-token upgrade and server-driven configuration.
 
 ## Install
 
-1. Download `mediamack-mobile-plugin-<version>.zip` from this repository's private **Releases** page.
+1. Download `mediamack-mobile-plugin-1.1.0.zip` from this repository's private **Releases** page.
 2. In WordPress, go to **Plugins → Add New → Upload Plugin** and upload that ZIP.
 3. Activate **Mediamack Mobile**.
-4. Confirm `https://mediamack.gistwheel.com/wp-json/mediamack/v1/config` returns site info.
+4. Open **Settings → Mediamack Mobile → Quick setup** and follow the Ready / Action needed table.
+5. Confirm `https://mediamack.gistwheel.com/wp-json/mediamack/v1/config` returns `features`, `auth` and `ads`.
 
-Activation creates `wp_mediamack_tokens` and `wp_mediamack_push_tokens`. The app detects the plugin from the public `/wp-json/` index on next launch — no APK rebuild is needed.
+Activation creates `wp_mediamack_tokens` and `wp_mediamack_push_tokens`. The app detects the plugin from the public `/wp-json/` index and reads `/mediamack/v1/config` on next launch — no APK rebuild is needed for server-side changes.
+
+## Quick setup for a non-technical admin
+
+The **Quick setup** table checks each integration automatically:
+
+| Row | Ready when |
+| --- | --- |
+| Token login and registration | Companion plugin is active |
+| Email one-time codes | OTP is not turned off; existing Reviews Pro email login is reused when available |
+| Google sign-in | `GWR_GOOGLE_CLIENT_ID` and `GWR_GOOGLE_CLIENT_SECRET` exist, or the `gwr_social_auth_config` filter supplies them, or IDs/secrets are saved below |
+| LinkedIn sign-in | Same pattern with the `GWR_LINKEDIN_*` constants |
+| Gistwheel community bridge | Bridge plugin is active and a shared secret exists |
+| Advanced reviews | Reviews Pro is active, enabling full rating criteria |
+
+The form below the table saves only app-facing, non-secret configuration:
+
+- email OTP on/off;
+- Google/LinkedIn client IDs and secrets (the constants still win; leave a secret field blank to keep the saved value);
+- passkey and Telegram handoff URLs;
+- ad enable switch and AdMob app/unit IDs.
+
+Never paste `BRIDGE_SECRET` here. It belongs in `wp-config.php` or the bridge plugin's own secret setting.
+
+## How existing site configuration is reused
+
+### Social sign-in
+
+`MM_Settings::oauth_config()` reads the same sources as Reviews Pro:
+
+1. `GWR_GOOGLE_CLIENT_ID` / `GWR_GOOGLE_CLIENT_SECRET`
+2. `GWR_LINKEDIN_CLIENT_ID` / `GWR_LINKEDIN_CLIENT_SECRET`
+3. the `gwr_social_auth_config` filter if another plugin supplies credentials that way
+4. values saved in this plugin's admin form as a fallback
+
+Client IDs are exposed in `/mediamack/v1/config` so the native OAuth flow knows which provider is configured. Client secrets stay on the server. `POST /mediamack/v1/auth/social-exchange` exchanges the authorization code server-side and returns a normal Mediamack token session with `mode: "token"`, so reviews and other plugin endpoints keep working.
+
+### Email OTP
+
+When Reviews Pro's `GWR_Email_Login` class is available, the companion plugin reuses its private challenge flow with an app-scoped auth state:
+
+1. `/auth/otp/request` stores a 64-character state, calls the site's existing `send_code()`, and returns a generic success message.
+2. `/auth/otp/verify` calls the site's existing `complete_with_code()`, uses the returned user ID, and issues Mediamack tokens.
+3. If Reviews Pro is not active, the plugin falls back to its own hashed six-digit code sent with `wp_mail()`.
+
+This keeps the site's email template, expiry and registration policy intact while giving the native app a REST-only flow. No browser cookie or nonce is required from the app.
+
+## REST endpoints
+
+| Method | Route | Auth | Request / result |
+| --- | --- | --- | --- |
+| `GET` | `/mediamack/v1/config` | Public | Site info + `features`, `auth`, `ads` |
+| `POST` | `/mediamack/v1/auth/otp/request` | Public | `{ "email": "..." }` → `{ sent, message, expiresIn, source? }` |
+| `POST` | `/mediamack/v1/auth/otp/verify` | Public | `{ "email": "...", "code": "000000" }` → plugin session |
+| `POST` | `/mediamack/v1/auth/social-exchange` | Public | `{ provider, credential: { code, codeVerifier?, redirectUri }, redirectUri }` → plugin session with `mode: "token"` |
+| `POST` | `/mediamack/v1/auth/bridge-token` | Plugin bearer token | → `{ token, expiresAt, user? }` |
+| `GET` | `/mediamack/v1/app/reviews/{id}` | Public, with owner/admin visibility for unreviewed items | `{ review, aggregate }` including criteria, media and aggregate rating |
+
+The bridge-token endpoint signs an SSO payload with the shared secret and calls `/gistwheel-bridge/v1/auth/sso-exchange` through `rest_do_request()`. The secret never leaves the server and bridge tokens are not accepted on `/mediamack/v1`, `/gistwheel/v1` or `/wp/v2`.
+
+`MM_App_Data` reads review detail through `GWR_Repository::get()`, `hydrate()`, `get_criteria()` and `get_aggregate()` only when that class exists. It never writes to Reviews Pro tables and never edits the plugin.
+
+## Ad configuration
+
+The plugin exposes ad IDs publicly because ad unit IDs are not secrets. To activate real ads in the app:
+
+1. Create an AdMob app and Android ad units in [AdMob](https://apps.admob.com/).
+2. Fill **Settings → Mediamack Mobile → Quick setup → Ad spaces** and tick **Send ad configuration to the app**.
+3. Confirm `/wp-json/mediamack/v1/config` shows `ads.enabled: true` with the expected IDs.
+4. The native app still needs the AdMob SDK and the app ID in its Expo config before a signed build can render real ads; see the app README for the exact steps.
+
+The plugin only stores and exposes configuration. It does not inject ad scripts into the website.
+
+## Private self-updater
+
+Version 1.0.1 added a WordPress admin updater for this private repository.
+
+1. In WP Admin, go to **Settings → Mediamack Mobile**.
+2. Paste a GitHub fine-grained personal access token with **Contents: Read-only** access to `Ozconsultz/mediamack-mobile-plugin`. A classic token with `repo` scope also works.
+3. Click **Save token**, then **Check for updates**.
+
+The token is encrypted with the site's `AUTH_KEY` before being stored. It is only sent to GitHub for this repository and its release assets. Normal plugin updates then appear on **Plugins → Installed Plugins**. Releases are cached for six hours.
+
+The first install of the updater version is manual because the updater has to exist before it can update itself. Future releases can be installed from WP Admin.
 
 ## Build an installable ZIP locally
 
 ```powershell
-powershell -File scripts/build-zip.ps1 -Version 1.0.0
+powershell -File scripts/build-zip.ps1 -Version 1.1.0
 ```
 
-The generated ZIP is written to `dist/mediamack-mobile-plugin-<version>.zip` with this required structure:
+The generated ZIP is written to `dist/mediamack-mobile-plugin-1.1.0.zip` with this required structure:
 
 ```text
 mediamack-mobile/mediamack-mobile.php
@@ -26,26 +110,12 @@ mediamack-mobile/includes/...
 
 WordPress rejects ZIPs with an extra outer folder such as `wordpress-plugin/mediamack-mobile/...`.
 
-## Private self-updater
-
-Version 1.0.1 adds a WordPress admin updater for this private repository.
-
-1. In WP Admin, go to **Settings → Mediamack Mobile**.
-2. Paste a GitHub fine-grained personal access token with **Contents: Read-only** access to `Ozconsultz/mediamack-mobile-plugin`. A classic token with `repo` scope also works.
-3. Click **Save token**, then **Check for updates**.
-
-The token is encrypted with the site's `AUTH_KEY` before being stored. It is only sent to GitHub for this repository and its release assets.
-
-After that, normal plugin updates appear on **Plugins → Installed Plugins**. Use **Check for updates** there to refresh the cached release immediately. Releases are cached for six hours.
-
-The first install of the updater version (1.0.1 or newer) is manual because the updater has to exist before it can update itself. Future releases can be installed from WP Admin.
-
 ## Release a new version
 
 Push a tag:
 
 ```bash
-git tag v1.0.0 && git push origin v1.0.0
+git tag v1.1.0 && git push origin v1.1.0
 ```
 
 The `Release plugin` workflow builds the installable ZIP and attaches it to the private GitHub release.
@@ -53,5 +123,5 @@ The `Release plugin` workflow builds the installable ZIP and attaches it to the 
 ## Privacy notes
 
 - This repository is private while the app repository is public.
-- Never commit GitHub tokens, WordPress application passwords or Expo credentials here.
-- If self-updates are added later, store any access token in a WordPress option or server environment variable, not in plugin source.
+- Never commit GitHub tokens, WordPress application passwords, Expo credentials, OAuth client secrets or `BRIDGE_SECRET` here.
+- Provider secrets are read from wp-config or the private filter and are never included in `/mediamack/v1/config`.

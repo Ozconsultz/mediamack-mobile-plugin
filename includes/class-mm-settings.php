@@ -1,0 +1,246 @@
+<?php
+/**
+ * Shared settings helpers for the Mediamack Mobile companion plugin.
+ *
+ * @package Mediamack_Mobile
+ */
+
+defined( 'ABSPATH' ) || exit;
+
+final class MM_Settings {
+
+	const OPTION_PREFIX = 'mediamack_mobile_';
+
+	/**
+	 * Public configuration exposed to the app.
+	 *
+	 * @return array
+	 */
+	public static function app_config() {
+		return array(
+			'features' => array(
+				'otp'      => self::otp_enabled(),
+				'google'   => '' !== self::oauth_client_id( 'google' ) && '' !== self::oauth_client_secret( 'google' ),
+				'linkedin' => '' !== self::oauth_client_id( 'linkedin' ) && '' !== self::oauth_client_secret( 'linkedin' ),
+				'passkey'  => self::has_constant( 'GWR_PASSKEY_ENABLED' ) || '' !== self::option( 'passkey_url' ),
+				'telegram' => self::has_constant( 'GWR_TELEGRAM_BOT_USERNAME' ) || '' !== self::option( 'telegram_url' ),
+				'bridge'   => self::bridge_ready(),
+				'messages' => self::bridge_ready(),
+				'reviews'  => class_exists( 'GWR_Repository' ),
+				'articles' => true,
+			),
+			'auth'     => array(
+				'google'   => array(
+					'enabled'  => '' !== self::oauth_client_id( 'google' ) && '' !== self::oauth_client_secret( 'google' ),
+					'clientId' => self::oauth_client_id( 'google' ),
+				),
+				'linkedin' => array(
+					'enabled'  => '' !== self::oauth_client_id( 'linkedin' ) && '' !== self::oauth_client_secret( 'linkedin' ),
+					'clientId' => self::oauth_client_id( 'linkedin' ),
+				),
+				'otp'      => array( 'enabled' => self::otp_enabled() ),
+				'passkey'  => array(
+					'enabled' => self::has_constant( 'GWR_PASSKEY_ENABLED' ) || '' !== self::option( 'passkey_url' ),
+					'url'     => self::option( 'passkey_url' ),
+				),
+				'telegram' => array(
+					'enabled' => self::has_constant( 'GWR_TELEGRAM_BOT_USERNAME' ) || '' !== self::option( 'telegram_url' ),
+					'url'     => self::option( 'telegram_url' ),
+				),
+			),
+			'ads'      => array(
+				'enabled'   => '' !== self::option( 'ads_enabled' ) && '0' !== (string) self::option( 'ads_enabled' ),
+				'appId'     => self::option( 'admob_app_id' ),
+				'bannerId'  => self::option( 'admob_banner_id' ),
+				'nativeId'  => self::option( 'admob_native_id' ),
+				'interstitialId' => self::option( 'admob_interstitial_id' ),
+			),
+		);
+	}
+
+	/**
+	 * Returns a plugin option.
+	 *
+	 * @param string $key Option key without prefix.
+	 * @return string
+	 */
+	public static function option( $key ) {
+		return trim( (string) get_option( self::OPTION_PREFIX . $key, '' ) );
+	}
+
+	/**
+	 * Updates a plugin option.
+	 *
+	 * @param string $key Option key without prefix.
+	 * @param string $value Value.
+	 * @return void
+	 */
+	public static function update_option( $key, $value ) {
+		update_option( self::OPTION_PREFIX . $key, sanitize_text_field( (string) $value ), false );
+	}
+
+	/**
+	 * True when a wp-config constant has a non-empty value.
+	 *
+	 * @param string $name Constant name.
+	 * @return bool
+	 */
+	private static function has_constant( $name ) {
+		return defined( $name ) && '' !== trim( (string) constant( $name ) );
+	}
+
+	/**
+	 * Reads a wp-config constant without ever writing it to an option.
+	 *
+	 * @param string $name Constant name.
+	 * @return string
+	 */
+	private static function constant_value( $name ) {
+		return self::has_constant( $name ) ? trim( (string) constant( $name ) ) : '';
+	}
+
+	/**
+	 * Returns the site's OAuth configuration using the same constants and
+	 * filter that Reviews Pro uses. Secrets are never returned to the app.
+	 *
+	 * @param string $provider google|linkedin.
+	 * @return array
+	 */
+	public static function oauth_config( $provider ) {
+		$provider = 'google' === $provider ? 'google' : 'linkedin';
+		$id_const = 'google' === $provider ? 'GWR_GOOGLE_CLIENT_ID' : 'GWR_LINKEDIN_CLIENT_ID';
+		$secret_const = 'google' === $provider ? 'GWR_GOOGLE_CLIENT_SECRET' : 'GWR_LINKEDIN_CLIENT_SECRET';
+
+		$constant_id     = self::constant_value( $id_const );
+		$constant_secret = self::constant_value( $secret_const );
+
+		$config = array(
+			'client_id'     => $constant_id,
+			'client_secret' => $constant_secret,
+			'auth_url'      => 'google' === $provider ? 'https://accounts.google.com/o/oauth2/v2/auth' : 'https://www.linkedin.com/oauth/v2/authorization',
+			'token_url'     => 'google' === $provider ? 'https://oauth2.googleapis.com/token' : 'https://www.linkedin.com/oauth/v2/accessToken',
+			'user_url'      => 'google' === $provider ? 'https://oauth2.googleapis.com/tokeninfo' : 'https://api.linkedin.com/v2/userinfo',
+			'scope'         => 'google' === $provider ? 'openid email profile' : 'openid profile email',
+		);
+
+		if ( has_filter( 'gwr_social_auth_config' ) ) {
+			$filtered = apply_filters( 'gwr_social_auth_config', $config, $provider );
+			if ( is_array( $filtered ) ) {
+				$config = array_merge( $config, $filtered );
+			}
+		}
+
+		$config['client_id']     = '' !== (string) $config['client_id'] ? (string) $config['client_id'] : ( '' !== $constant_id ? $constant_id : self::option( $provider . '_client_id' ) );
+		$config['client_secret'] = '' !== (string) $config['client_secret'] ? (string) $config['client_secret'] : ( '' !== $constant_secret ? $constant_secret : self::option( $provider . '_client_secret' ) );
+
+		return $config;
+	}
+
+	/**
+	 * Returns the configured OAuth client id.
+	 *
+	 * @param string $provider google|linkedin.
+	 * @return string
+	 */
+	public static function oauth_client_id( $provider ) {
+		$config = self::oauth_config( $provider );
+		return (string) $config['client_id'];
+	}
+
+	/**
+	 * Returns the configured OAuth client secret.
+	 *
+	 * @param string $provider google|linkedin.
+	 * @return string
+	 */
+	public static function oauth_client_secret( $provider ) {
+		$config = self::oauth_config( $provider );
+		return (string) $config['client_secret'];
+	}
+
+	/**
+	 * OTP is available whenever the companion plugin is active.
+	 *
+	 * @return bool
+	 */
+	private static function otp_enabled() {
+		return '0' !== (string) self::option( 'otp_enabled' );
+	}
+
+	/**
+	 * True when the private bridge plugin can issue community tokens.
+	 *
+	 * @return bool
+	 */
+	private static function bridge_ready() {
+		return class_exists( 'GMB_Crypto' ) && '' !== self::bridge_secret();
+	}
+
+	/**
+	 * Reads the shared SSO secret from wp-config or the bridge DB fallback.
+	 *
+	 * @return string
+	 */
+	public static function bridge_secret() {
+		if ( defined( 'BRIDGE_SECRET' ) ) {
+			$value = trim( (string) constant( 'BRIDGE_SECRET' ) );
+			if ( '' !== $value ) {
+				return $value;
+			}
+		}
+
+		return trim( (string) get_option( 'gmb_secret', '' ) );
+	}
+
+	/**
+	 * Simple setup checklist used by the admin screen.
+	 *
+	 * @return array
+	 */
+	public static function setup_checklist() {
+		$config = self::app_config();
+
+		return array(
+			array(
+				'label' => __( 'Token login and registration', 'mediamack-mobile' ),
+				'ok'    => true,
+				'hint'  => __( 'Enabled by the companion plugin.', 'mediamack-mobile' ),
+			),
+			array(
+				'label' => __( 'Email one-time codes', 'mediamack-mobile' ),
+				'ok'    => $config['features']['otp'],
+				'hint'  => $config['features']['otp']
+					? __( 'Ready. Existing Reviews Pro email codes are reused when available.', 'mediamack-mobile' )
+					: __( 'Enable email codes below.', 'mediamack-mobile' ),
+			),
+			array(
+				'label' => __( 'Google sign-in', 'mediamack-mobile' ),
+				'ok'    => $config['features']['google'],
+				'hint'  => $config['features']['google']
+					? __( 'Client ID found in wp-config.php.', 'mediamack-mobile' )
+					: __( 'Add GWR_GOOGLE_CLIENT_ID and GWR_GOOGLE_CLIENT_SECRET to wp-config.php.', 'mediamack-mobile' ),
+			),
+			array(
+				'label' => __( 'LinkedIn sign-in', 'mediamack-mobile' ),
+				'ok'    => $config['features']['linkedin'],
+				'hint'  => $config['features']['linkedin']
+					? __( 'Client ID found in wp-config.php.', 'mediamack-mobile' )
+					: __( 'Add GWR_LINKEDIN_CLIENT_ID and GWR_LINKEDIN_CLIENT_SECRET to wp-config.php.', 'mediamack-mobile' ),
+			),
+			array(
+				'label' => __( 'Gistwheel community bridge', 'mediamack-mobile' ),
+				'ok'    => $config['features']['bridge'],
+				'hint'  => $config['features']['bridge']
+					? __( 'Bridge plugin and shared secret detected.', 'mediamack-mobile' )
+					: __( 'Install Gistwheel Mobile Bridge and set BRIDGE_SECRET in wp-config.php.', 'mediamack-mobile' ),
+			),
+			array(
+				'label' => __( 'Advanced reviews', 'mediamack-mobile' ),
+				'ok'    => $config['features']['reviews'],
+				'hint'  => $config['features']['reviews']
+					? __( 'Reviews Pro is available for full detail views.', 'mediamack-mobile' )
+					: __( 'Install the Reviews Pro plugin to show rating criteria.', 'mediamack-mobile' ),
+			),
+		);
+	}
+}

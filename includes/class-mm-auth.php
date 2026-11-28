@@ -414,6 +414,19 @@ final class MM_Auth {
 	}
 
 	/**
+	 * Issues a session for an already verified user.
+	 *
+	 * Used by the OTP and social-exchange handlers in this plugin. It never
+	 * accepts a password or provider credential itself.
+	 *
+	 * @param int $user_id Verified WordPress user id.
+	 * @return array
+	 */
+	public static function session_for_user( $user_id ) {
+		return self::issue_tokens( absint( $user_id ) );
+	}
+
+	/**
 	 * Public user shape used by the app.
 	 *
 	 * @param WP_User|false $user User.

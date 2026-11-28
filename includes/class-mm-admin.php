@@ -19,6 +19,7 @@ final class MM_Admin {
 		add_filter( 'plugin_action_links_' . MM_Updater::plugin_file(), array( __CLASS__, 'action_links' ) );
 		add_action( 'admin_post_mm_mobile_save_token', array( __CLASS__, 'save_token' ) );
 		add_action( 'admin_post_mm_mobile_check_updates', array( __CLASS__, 'check_updates' ) );
+		add_action( 'admin_post_mm_mobile_save_setup', array( __CLASS__, 'save_setup' ) );
 		add_action( 'admin_notices', array( __CLASS__, 'notices' ) );
 	}
 
@@ -109,6 +110,50 @@ final class MM_Admin {
 	}
 
 	/**
+	 * Saves the guided setup options shown on the settings page.
+	 */
+	public static function save_setup() {
+		if ( ! current_user_can( 'manage_options' ) ) {
+			wp_die( esc_html__( 'You are not allowed to change these settings.', 'mediamack-mobile' ) );
+		}
+		check_admin_referer( 'mm_mobile_save_setup' );
+
+		$fields = array(
+			'otp_enabled',
+			'google_client_id',
+			'google_client_secret',
+			'linkedin_client_id',
+			'linkedin_client_secret',
+			'passkey_url',
+			'telegram_url',
+			'ads_enabled',
+			'admob_app_id',
+			'admob_banner_id',
+			'admob_native_id',
+			'admob_interstitial_id',
+		);
+
+		foreach ( $fields as $field ) {
+			$value = isset( $_POST[ $field ] ) ? sanitize_text_field( wp_unslash( $_POST[ $field ] ) ) : '';
+			if ( in_array( $field, array( 'otp_enabled', 'ads_enabled' ), true ) && ! isset( $_POST[ $field ] ) ) {
+				$value = '0';
+			}
+			if ( '' === $value && in_array( $field, array( 'google_client_secret', 'linkedin_client_secret' ), true ) ) {
+				continue;
+			}
+			MM_Settings::update_option( $field, $value );
+		}
+
+		wp_safe_redirect(
+			add_query_arg(
+				array( 'page' => self::PAGE, 'mm_setup_saved' => '1' ),
+				admin_url( 'options-general.php' )
+			)
+		);
+		exit;
+	}
+
+	/**
 	 * Shows save/check confirmations on the plugin settings page.
 	 */
 	public static function notices() {
@@ -119,6 +164,9 @@ final class MM_Admin {
 		if ( isset( $_GET['mm_saved'] ) ) {
 			$saved = '1' === sanitize_key( wp_unslash( $_GET['mm_saved'] ) );
 			self::notice( $saved ? __( 'GitHub token saved.', 'mediamack-mobile' ) : __( 'The token could not be saved.', 'mediamack-mobile' ), $saved ? 'success' : 'error' );
+		}
+		if ( isset( $_GET['mm_setup_saved'] ) ) {
+			self::notice( __( 'Setup saved. The app will pick up these settings the next time it refreshes.', 'mediamack-mobile' ), 'success' );
 		}
 		if ( isset( $_GET['mm_checked'] ) ) {
 			$error = (string) get_option( MM_Updater::ERROR_OPTION, '' );
@@ -168,6 +216,75 @@ final class MM_Admin {
 			<?php if ( '' !== $error ) : ?>
 				<div class="notice notice-error inline"><p><?php echo esc_html( $error ); ?></p></div>
 			<?php endif; ?>
+
+			<h2><?php echo esc_html__( 'Quick setup', 'mediamack-mobile' ); ?></h2>
+			<p><?php echo esc_html__( 'Use this page to connect the app. Values marked “wp-config.php” are read from the site config and cannot be edited here.', 'mediamack-mobile' ); ?></p>
+
+			<table class="widefat striped" style="max-width: 760px;">
+				<thead>
+					<tr>
+						<th><?php echo esc_html__( 'Feature', 'mediamack-mobile' ); ?></th>
+						<th><?php echo esc_html__( 'Status', 'mediamack-mobile' ); ?></th>
+						<th><?php echo esc_html__( 'What to do', 'mediamack-mobile' ); ?></th>
+					</tr>
+				</thead>
+				<tbody>
+					<?php foreach ( MM_Settings::setup_checklist() as $item ) : ?>
+						<tr>
+							<td><strong><?php echo esc_html( $item['label'] ); ?></strong></td>
+							<td>
+								<span style="color: <?php echo $item['ok'] ? '#1E7A50' : '#B13A3A'; ?>;">
+									<?php echo $item['ok'] ? esc_html__( 'Ready', 'mediamack-mobile' ) : esc_html__( 'Action needed', 'mediamack-mobile' ); ?>
+								</span>
+							</td>
+							<td><?php echo esc_html( $item['hint'] ); ?></td>
+						</tr>
+					<?php endforeach; ?>
+				</tbody>
+			</table>
+
+			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" style="margin-top: 18px; max-width: 760px;">
+				<input type="hidden" name="action" value="mm_mobile_save_setup" />
+				<?php wp_nonce_field( 'mm_mobile_save_setup' ); ?>
+
+				<h3><?php echo esc_html__( 'Sign-in options', 'mediamack-mobile' ); ?></h3>
+				<label>
+					<input type="checkbox" name="otp_enabled" value="1" <?php checked( '0' !== MM_Settings::option( 'otp_enabled' ) ); ?> />
+					<?php echo esc_html__( 'Allow email one-time codes', 'mediamack-mobile' ); ?>
+				</label>
+
+				<table class="form-table" role="presentation">
+					<tbody>
+						<?php
+						self::text_field( 'Google client ID', 'google_client_id', MM_Settings::oauth_client_id( 'google' ), 'google_client_id' );
+						self::text_field( 'Google client secret', 'google_client_secret', '', 'google_client_secret', true, self::secret_hint( 'google' ) );
+						self::text_field( 'LinkedIn client ID', 'linkedin_client_id', MM_Settings::oauth_client_id( 'linkedin' ), 'linkedin_client_id' );
+						self::text_field( 'LinkedIn client secret', 'linkedin_client_secret', '', 'linkedin_client_secret', true, self::secret_hint( 'linkedin' ) );
+						self::text_field( 'Passkey handoff URL', 'passkey_url', MM_Settings::option( 'passkey_url' ), 'passkey_url' );
+						self::text_field( 'Telegram handoff URL', 'telegram_url', MM_Settings::option( 'telegram_url' ), 'telegram_url' );
+						?>
+					</tbody>
+				</table>
+
+				<h3><?php echo esc_html__( 'Ad spaces', 'mediamack-mobile' ); ?></h3>
+				<label>
+					<input type="checkbox" name="ads_enabled" value="1" <?php checked( '0' !== MM_Settings::option( 'ads_enabled' ) ); ?> />
+					<?php echo esc_html__( 'Send ad configuration to the app', 'mediamack-mobile' ); ?>
+				</label>
+				<p class="description"><?php echo esc_html__( 'Ad unit IDs are public. The AdMob app ID must also be set in app.json before a signed build. See the README for the full guide.', 'mediamack-mobile' ); ?></p>
+				<table class="form-table" role="presentation">
+					<tbody>
+						<?php
+						self::text_field( 'AdMob app ID', 'admob_app_id', MM_Settings::option( 'admob_app_id' ), 'admob_app_id' );
+						self::text_field( 'Banner unit ID', 'admob_banner_id', MM_Settings::option( 'admob_banner_id' ), 'admob_banner_id' );
+						self::text_field( 'Native unit ID', 'admob_native_id', MM_Settings::option( 'admob_native_id' ), 'admob_native_id' );
+						self::text_field( 'Interstitial unit ID', 'admob_interstitial_id', MM_Settings::option( 'admob_interstitial_id' ), 'admob_interstitial_id' );
+						?>
+					</tbody>
+				</table>
+
+				<?php submit_button( __( 'Save setup', 'mediamack-mobile' ) ); ?>
+			</form>
 
 			<h2><?php echo esc_html__( 'GitHub access', 'mediamack-mobile' ); ?></h2>
 			<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>">
@@ -233,6 +350,51 @@ final class MM_Admin {
 			admin_url( 'update.php?action=upgrade-plugin&plugin=' . urlencode( MM_Updater::plugin_file() ) ),
 			'upgrade-plugin_' . MM_Updater::plugin_file()
 		);
+	}
+
+	/**
+	 * Renders one setup text field.
+	 *
+	 * @param string $label       Label.
+	 * @param string $name        Option and POST field name.
+	 * @param string $value       Current value.
+	 * @param string $id          Input id.
+	 * @param bool   $secret      Whether this is a password field.
+	 * @param string $description Optional help text.
+	 */
+	private static function text_field( $label, $name, $value, $id, $secret = false, $description = '' ) {
+		?>
+		<tr>
+			<th scope="row"><label for="<?php echo esc_attr( $id ); ?>"><?php echo esc_html( $label ); ?></label></th>
+			<td>
+				<input
+					type="<?php echo $secret ? 'password' : 'text'; ?>"
+					id="<?php echo esc_attr( $id ); ?>"
+					name="<?php echo esc_attr( $name ); ?>"
+					value="<?php echo esc_attr( $value ); ?>"
+					autocomplete="off"
+					class="regular-text"
+				/>
+				<?php if ( '' !== $description ) : ?>
+					<p class="description"><?php echo esc_html( $description ); ?></p>
+				<?php endif; ?>
+			</td>
+		</tr>
+		<?php
+	}
+
+	/**
+	 * Returns a non-secret hint for a configured provider secret.
+	 *
+	 * @param string $provider google|linkedin.
+	 * @return string
+	 */
+	private static function secret_hint( $provider ) {
+		$constant = 'google' === $provider ? 'GWR_GOOGLE_CLIENT_SECRET' : 'GWR_LINKEDIN_CLIENT_SECRET';
+		if ( defined( $constant ) && '' !== trim( (string) constant( $constant ) ) ) {
+			return __( 'Configured in wp-config.php. Leave blank to keep it.', 'mediamack-mobile' );
+		}
+		return __( 'Stored on the server; never sent to the app.', 'mediamack-mobile' );
 	}
 
 	/**

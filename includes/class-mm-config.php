@@ -61,13 +61,17 @@ final class MM_Config {
 			}
 		}
 
-		return rest_ensure_response(
-			array(
-				'name'        => get_bloginfo( 'name' ),
-				'description' => get_bloginfo( 'description' ),
-				'url'         => home_url( '/' ),
-				'categories'  => $categories,
-			)
+		$payload = array(
+			'name'        => get_bloginfo( 'name' ),
+			'description' => get_bloginfo( 'description' ),
+			'url'         => home_url( '/' ),
+			'categories'  => $categories,
 		);
+
+		// The app reads these flags to show only the features this site can
+		// actually serve. Secrets are never included in this response.
+		$payload = array_merge( $payload, MM_Settings::app_config() );
+
+		return rest_ensure_response( $payload );
 	}
 }
