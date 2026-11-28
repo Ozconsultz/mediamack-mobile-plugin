@@ -2,9 +2,11 @@
 /**
  * Server-side OAuth exchange for the native app.
  *
- * Provider secrets stay on the server. The app sends only an authorization
- * code; this class exchanges it, verifies the identity and issues normal
- * Mediamack plugin tokens so reviews and other plugin endpoints keep working.
+ * The app never sends a custom-scheme redirect URI to Google or LinkedIn.
+ * Instead it asks this plugin for an authorization URL that uses the callback
+ * URL already registered by Reviews Pro on this site. Provider secrets stay
+ * on the server. The callback exchanges the code, issues a normal Mediamack
+ * plugin session and redirects back to the app with `mediamack://auth`.
  *
  * @package Mediamack_Mobile
  */
@@ -15,17 +17,45 @@ final class MM_Social {
 
 	const NS = 'mediamack/v1';
 
+	/** Prefix that marks an OAuth state as belonging to the mobile app. */
+	const STATE_PREFIX = 'mmapp_';
+
+	/** Transient prefix for app OAuth state. Never contains credentials. */
+	const STATE_TRANSIENT_PREFIX = 'mm_mobile_oauth_state_';
+
+	/** Lifetime of an app OAuth state, in seconds. */
+	const STATE_TTL = 600;
+
 	/**
-	 * Registers REST routes.
+	 * Registers REST routes and the early callback interceptor.
 	 */
 	public static function init() {
 		add_action( 'rest_api_init', array( __CLASS__, 'register_routes' ) );
+		// Reviews Pro handles callbacks on init priority 5. This must run first
+		// so an app callback is consumed before the website handler rejects it.
+		add_action( 'init', array( __CLASS__, 'handle_app_callback' ), 1 );
 	}
 
 	/**
-	 * Registers the social exchange endpoint.
+	 * Registers the social endpoints.
 	 */
 	public static function register_routes() {
+		register_rest_route(
+			self::NS,
+			'/auth/social-start',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( __CLASS__, 'start' ),
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'provider' => array(
+						'required' => true,
+						'type'     => 'string',
+					),
+				),
+			)
+		);
+
 		register_rest_route(
 			self::NS,
 			'/auth/social-exchange',
@@ -44,14 +74,166 @@ final class MM_Social {
 	}
 
 	/**
-	 * Exchanges a Google or LinkedIn authorization code for a plugin session.
+	 * Creates a one-time authorization URL for the app.
+	 *
+	 * The redirect URI is the same web callback the site already has registered
+	 * with Google and LinkedIn. The app opens this URL in a browser; no client
+	 * secret or custom-scheme URI is ever sent to the provider by the app.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function start( $request ) {
+		$provider = self::supported_provider( (string) $request->get_param( 'provider' ) );
+		if ( '' === $provider ) {
+			return self::error( 'mm_social_unsupported', __( 'This sign-in provider is not supported.', 'mediamack-mobile' ), 400 );
+		}
+
+		$config = MM_Settings::oauth_config( $provider );
+		if ( '' === (string) $config['client_id'] || '' === (string) $config['client_secret'] ) {
+			return self::error( 'mm_social_not_configured', __( 'This provider is not configured on the website.', 'mediamack-mobile' ), 503 );
+		}
+
+		$redirect_uri = self::app_callback_url( $provider );
+		$state        = self::STATE_PREFIX . wp_generate_password( 32, false, false );
+		$verifier     = 'google' === $provider ? wp_generate_password( 64, false, false ) : '';
+
+		set_transient(
+			self::STATE_TRANSIENT_PREFIX . $state,
+			array(
+				'provider'     => $provider,
+				'redirect_uri' => $redirect_uri,
+				'code_verifier' => $verifier,
+				'time'         => time(),
+			),
+			self::STATE_TTL
+		);
+
+		$args = array(
+			'client_id'     => (string) $config['client_id'],
+			'redirect_uri'  => $redirect_uri,
+			'response_type' => 'code',
+			'scope'         => (string) $config['scope'],
+			'state'         => $state,
+		);
+
+		// PKCE is used for Google. The server keeps the verifier in the state
+		// transient and supplies it during the token exchange.
+		if ( '' !== $verifier ) {
+			$args['code_challenge']        = self::pkce_challenge( $verifier );
+			$args['code_challenge_method'] = 'S256';
+		}
+
+		$url = add_query_arg( $args, (string) $config['auth_url'] );
+
+		return rest_ensure_response(
+			array(
+				'authorizationUrl' => $url,
+				'provider'         => $provider,
+				'expiresIn'        => self::STATE_TTL,
+			)
+		);
+	}
+
+	/**
+	 * Completes an app-specific callback at the site's registered web URL.
+	 *
+	 * Only callbacks carrying a valid `mmapp_` state transient are handled. All
+	 * other `?gwr_oauth=` requests are left untouched for Reviews Pro, so the
+	 * normal website social login continues to work exactly as before.
+	 *
+	 * @return void
+	 */
+	public static function handle_app_callback() {
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only OAuth redirect state.
+		if ( empty( $_GET['gwr_oauth'] ) ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- read-only OAuth redirect state.
+		$provider = self::supported_provider( sanitize_key( wp_unslash( $_GET['gwr_oauth'] ) ) );
+		if ( '' === $provider ) {
+			return;
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- state is validated below.
+		$state = isset( $_GET['state'] ) ? sanitize_text_field( wp_unslash( $_GET['state'] ) ) : '';
+		if ( '' === $state || 0 !== strpos( $state, self::STATE_PREFIX ) ) {
+			return;
+		}
+
+		$transient_key = self::STATE_TRANSIENT_PREFIX . $state;
+		$data          = get_transient( $transient_key );
+		delete_transient( $transient_key );
+
+		if ( ! is_array( $data ) || empty( $data['provider'] ) || $data['provider'] !== $provider ) {
+			self::redirect_to_app(
+				array(
+					'error'   => 'mm_social_invalid_state',
+					'message' => __( 'That sign-in request expired or was already used. Please try again.', 'mediamack-mobile' ),
+				)
+			);
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- provider error is read-only.
+		if ( ! empty( $_GET['error'] ) ) {
+			self::redirect_to_app(
+				array(
+					'error'   => 'mm_social_provider_error',
+					'message' => __( 'The sign-in provider could not complete the request. Please try again.', 'mediamack-mobile' ),
+				)
+			);
+		}
+
+		// phpcs:ignore WordPress.Security.NonceVerification.Recommended -- authorization code is one-time and bound to state.
+		$code = isset( $_GET['code'] ) ? sanitize_text_field( wp_unslash( $_GET['code'] ) ) : '';
+		if ( '' === $code ) {
+			self::redirect_to_app(
+				array(
+					'error'   => 'mm_social_missing_code',
+					'message' => __( 'The sign-in response did not include an authorization code.', 'mediamack-mobile' ),
+				)
+			);
+		}
+
+		$redirect_uri  = (string) ( $data['redirect_uri'] ?? self::app_callback_url( $provider ) );
+		$code_verifier = (string) ( $data['code_verifier'] ?? '' );
+
+		$session = self::session_from_code( $provider, $code, $redirect_uri, $code_verifier );
+		if ( is_wp_error( $session ) ) {
+			self::redirect_to_app(
+				array(
+					'error'   => $session->get_error_code(),
+					'message' => $session->get_error_message(),
+				)
+			);
+		}
+
+		$user = is_array( $session['user'] ?? null ) ? $session['user'] : array();
+
+		self::redirect_to_app(
+			array(
+				'token'        => (string) ( $session['accessToken'] ?? '' ),
+				'refreshToken' => (string) ( $session['refreshToken'] ?? '' ),
+				'id'           => (int) ( $user['id'] ?? 0 ),
+				'username'     => (string) ( $user['username'] ?? '' ),
+				'email'        => (string) ( $user['email'] ?? '' ),
+				'displayName'  => (string) ( $user['displayName'] ?? '' ),
+				'avatarUrl'    => (string) ( $user['avatar'] ?? '' ),
+				'mode'         => 'token',
+			)
+		);
+	}
+
+	/**
+	 * Legacy direct code exchange used by older app builds.
 	 *
 	 * @param WP_REST_Request $request Request.
 	 * @return WP_REST_Response|WP_Error
 	 */
 	public static function exchange( $request ) {
-		$provider = sanitize_key( (string) $request->get_param( 'provider' ) );
-		if ( ! in_array( $provider, array( 'google', 'linkedin' ), true ) ) {
+		$provider = self::supported_provider( (string) $request->get_param( 'provider' ) );
+		if ( '' === $provider ) {
 			return self::error( 'mm_social_unsupported', __( 'This sign-in provider is not supported.', 'mediamack-mobile' ), 400 );
 		}
 
@@ -64,21 +246,38 @@ final class MM_Social {
 			return self::error( 'mm_social_missing_code', __( 'The sign-in response did not include an authorization code.', 'mediamack-mobile' ), 400 );
 		}
 
-		$config = MM_Settings::oauth_config( $provider );
-		$client_id     = (string) $config['client_id'];
-		$client_secret = (string) $config['client_secret'];
-		if ( '' === $client_id || '' === $client_secret ) {
-			return self::error( 'mm_social_not_configured', __( 'This provider is not configured on the website.', 'mediamack-mobile' ), 503 );
-		}
-
 		$redirect_uri = (string) ( $credential['redirectUri'] ?? $request->get_param( 'redirectUri' ) ?? '' );
 		if ( '' === $redirect_uri ) {
 			return self::error( 'mm_social_missing_redirect', __( 'The sign-in redirect URI is missing.', 'mediamack-mobile' ), 400 );
 		}
 
+		$code_verifier = isset( $credential['codeVerifier'] ) ? (string) $credential['codeVerifier'] : '';
+		$session       = self::session_from_code( $provider, (string) $credential['code'], $redirect_uri, $code_verifier );
+		if ( is_wp_error( $session ) ) {
+			return $session;
+		}
+
+		return rest_ensure_response( $session );
+	}
+
+	/**
+	 * Verifies a code and issues a plugin session.
+	 *
+	 * @param string $provider      Provider key.
+	 * @param string $code          Authorization code.
+	 * @param string $redirect_uri  Redirect URI used for the authorization.
+	 * @param string $code_verifier PKCE verifier for Google, empty otherwise.
+	 * @return array|WP_Error
+	 */
+	private static function session_from_code( $provider, $code, $redirect_uri, $code_verifier ) {
+		$config = MM_Settings::oauth_config( $provider );
+		if ( '' === (string) $config['client_id'] || '' === (string) $config['client_secret'] ) {
+			return self::error( 'mm_social_not_configured', __( 'This provider is not configured on the website.', 'mediamack-mobile' ), 503 );
+		}
+
 		$identity = 'google' === $provider
-			? self::google_identity( (string) $credential['code'], $config, $redirect_uri, isset( $credential['codeVerifier'] ) ? (string) $credential['codeVerifier'] : '' )
-			: self::linkedin_identity( (string) $credential['code'], $config, $redirect_uri );
+			? self::google_identity( $code, $config, $redirect_uri, $code_verifier )
+			: self::linkedin_identity( $code, $config, $redirect_uri );
 		if ( is_wp_error( $identity ) ) {
 			return $identity;
 		}
@@ -88,10 +287,64 @@ final class MM_Social {
 			return $user;
 		}
 
-		$session = MM_Auth::session_for_user( (int) $user->ID );
+		$session         = MM_Auth::session_for_user( (int) $user->ID );
 		$session['mode'] = 'token';
 
-		return rest_ensure_response( $session );
+		return $session;
+	}
+
+	/**
+	 * Returns the callback URL already registered with the provider.
+	 *
+	 * Reviews Pro owns this URL. Using it keeps the existing website social
+	 * login configuration valid without editing that plugin.
+	 *
+	 * @param string $provider Provider key.
+	 * @return string
+	 */
+	private static function app_callback_url( $provider ) {
+		if ( class_exists( 'GWR_Social_Auth' ) && method_exists( 'GWR_Social_Auth', 'callback_url' ) ) {
+			return (string) GWR_Social_Auth::callback_url( $provider );
+		}
+
+		return add_query_arg( array( 'gwr_oauth' => sanitize_key( $provider ) ), home_url( '/' ) );
+	}
+
+	/**
+	 * Redirects back to the native app with a session or a safe error.
+	 *
+	 * WordPress' wp_safe_redirect() intentionally blocks custom schemes, so
+	 * wp_redirect() is used with an already-encoded URL. wp_sanitize_redirect()
+	 * preserves the scheme and query string.
+	 *
+	 * @param array $args Query arguments.
+	 * @return void
+	 */
+	private static function redirect_to_app( array $args ) {
+		$url = 'mediamack://auth?' . http_build_query( $args, '', '&', PHP_QUERY_RFC3986 );
+		wp_redirect( $url ); // phpcs:ignore WordPress.Security.SafeRedirect.wp_redirect_wp_redirect
+		exit;
+	}
+
+	/**
+	 * Creates a Google-compatible S256 PKCE challenge.
+	 *
+	 * @param string $verifier PKCE verifier.
+	 * @return string
+	 */
+	private static function pkce_challenge( $verifier ) {
+		return rtrim( strtr( base64_encode( hash( 'sha256', $verifier, true ) ), '+/', '-_' ), '=' );
+	}
+
+	/**
+	 * Validates and normalizes a provider key.
+	 *
+	 * @param string $provider Provider key.
+	 * @return string google|linkedin or empty string.
+	 */
+	private static function supported_provider( $provider ) {
+		$provider = sanitize_key( $provider );
+		return in_array( $provider, array( 'google', 'linkedin' ), true ) ? $provider : '';
 	}
 
 	/**
@@ -99,7 +352,7 @@ final class MM_Social {
 	 *
 	 * @param string $code          Authorization code.
 	 * @param array  $config        Provider configuration from the site.
-	 * @param string $redirect_uri  App redirect URI.
+	 * @param string $redirect_uri  Web callback URI.
 	 * @param string $code_verifier PKCE verifier when present.
 	 * @return array|WP_Error
 	 */
@@ -115,7 +368,8 @@ final class MM_Social {
 			$body['code_verifier'] = $code_verifier;
 		}
 
-		$tokens = self::post_json( (string) $config['token_url'], $body );
+		// Google's token endpoint requires application/x-www-form-urlencoded.
+		$tokens = self::post_json( (string) $config['token_url'], $body, false );
 		if ( is_wp_error( $tokens ) ) {
 			return $tokens;
 		}
@@ -162,7 +416,7 @@ final class MM_Social {
 	 *
 	 * @param string $code          Authorization code.
 	 * @param array  $config        Provider configuration from the site.
-	 * @param string $redirect_uri  App redirect URI.
+	 * @param string $redirect_uri  Web callback URI.
 	 * @return array|WP_Error
 	 */
 	private static function linkedin_identity( $code, array $config, $redirect_uri ) {
@@ -267,8 +521,8 @@ final class MM_Social {
 	/**
 	 * POSTs JSON and returns the decoded body.
 	 *
-	 * @param string $url    Endpoint.
-	 * @param array  $body   Form body.
+	 * @param string $url     Endpoint.
+	 * @param array  $body    Form body.
 	 * @param bool   $as_json Send JSON instead of form encoding.
 	 * @return array|WP_Error
 	 */

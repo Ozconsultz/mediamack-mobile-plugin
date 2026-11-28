@@ -3,8 +3,8 @@
  * Issues Gistwheel bridge tokens for signed-in Mediamack users.
  *
  * The shared secret never leaves the server. This endpoint is authenticated
- * by a normal Mediamack plugin token and performs an internal REST request to
- * the private bridge plugin.
+ * by a normal Mediamack plugin token and performs a signed server-to-server
+ * POST to the private bridge plugin on the configured Gistwheel site.
  *
  * @package Mediamack_Mobile
  */
@@ -47,8 +47,8 @@ final class MM_Bridge_SSO {
 		if ( '' === $secret ) {
 			return new WP_Error( 'mm_bridge_not_configured', __( 'The Gistwheel bridge is not configured on this site.', 'mediamack-mobile' ), array( 'status' => 503 ) );
 		}
-		if ( ! function_exists( 'rest_do_request' ) ) {
-			return new WP_Error( 'mm_bridge_unavailable', __( 'The WordPress REST API is unavailable.', 'mediamack-mobile' ), array( 'status' => 503 ) );
+		if ( ! function_exists( 'wp_remote_post' ) ) {
+			return new WP_Error( 'mm_bridge_unavailable', __( 'HTTP requests are unavailable on this server.', 'mediamack-mobile' ), array( 'status' => 503 ) );
 		}
 
 		$user = wp_get_current_user();
@@ -68,29 +68,50 @@ final class MM_Bridge_SSO {
 			'nonce'             => self::nonce(),
 		);
 
-		$raw = class_exists( 'GMB_Crypto' )
-			? GMB_Crypto::canonical_json( $payload )
-			: self::canonical_json( $payload );
+		// Always use this site's canonicalizer. The bridge verifies the exact
+		// bytes it receives, so scalars must not be JSON-encoded twice.
+		$raw = self::canonical_json( $payload );
 		$signature = class_exists( 'GMB_Crypto' )
 			? GMB_Crypto::sign( $raw, $secret )
 			: self::base64url_encode( hash_hmac( 'sha256', $raw, $secret, true ) );
 
-		$request = new WP_REST_Request( 'POST', '/gistwheel-bridge/v1/auth/sso-exchange' );
-		$request->set_param( 'payload', $raw );
-		$request->set_param( 'signature', $signature );
-		$response = rest_do_request( $request );
+		$url      = MM_Settings::bridge_site_url() . '/wp-json/gistwheel-bridge/v1/auth/sso-exchange';
+		$response = wp_remote_post(
+			$url,
+			array(
+				'timeout' => 15,
+				'headers' => array(
+					'Accept'       => 'application/json',
+					'Content-Type' => 'application/json',
+				),
+				'body'    => wp_json_encode(
+					array(
+						'payload'   => $raw,
+						'signature' => $signature,
+					)
+				),
+			)
+		);
 
-		if ( $response->is_error() ) {
-			$error = $response->as_error();
+		if ( is_wp_error( $response ) ) {
 			return new WP_Error(
-				'mm_bridge_exchange_failed',
-				$error->get_error_message(),
+				'mm_bridge_unreachable',
+				__( 'The Gistwheel bridge could not be reached.', 'mediamack-mobile' ),
 				array( 'status' => 502 )
 			);
 		}
 
-		$data = $response->get_data();
-		if ( ! is_array( $data ) || empty( $data['token'] ) ) {
+		$status = (int) wp_remote_retrieve_response_code( $response );
+		$body   = json_decode( wp_remote_retrieve_body( $response ), true );
+		if ( $status < 200 || $status >= 300 ) {
+			$message = is_array( $body ) && ! empty( $body['message'] )
+				? (string) $body['message']
+				: sprintf( __( 'The bridge returned HTTP %d.', 'mediamack-mobile' ), $status );
+			return new WP_Error( 'mm_bridge_exchange_failed', $message, array( 'status' => 502 ) );
+		}
+
+		$data = is_array( $body ) ? $body : array();
+		if ( empty( $data['token'] ) ) {
 			return new WP_Error( 'mm_bridge_bad_response', __( 'The bridge did not return a token.', 'mediamack-mobile' ), array( 'status' => 502 ) );
 		}
 
@@ -123,10 +144,17 @@ final class MM_Bridge_SSO {
 	 * @return string
 	 */
 	private static function canonical_json( $value ) {
+		if ( is_object( $value ) ) {
+			$value = get_object_vars( $value );
+		}
 		if ( is_array( $value ) ) {
 			ksort( $value, SORT_STRING );
 			foreach ( $value as &$item ) {
-				$item = self::canonical_json( $item );
+				// Only containers need recursive normalization. Encoding a
+				// scalar here would turn it into a quoted JSON string.
+				if ( is_array( $item ) || is_object( $item ) ) {
+					$item = self::canonical_json( $item );
+				}
 			}
 			unset( $item );
 		}

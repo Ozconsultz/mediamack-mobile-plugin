@@ -195,6 +195,24 @@ final class MM_Settings {
 	}
 
 	/**
+	 * Base URL of the site running the Gistwheel Mobile Bridge plugin.
+	 *
+	 * @return string
+	 */
+	public static function bridge_site_url() {
+		if ( defined( 'GISTWHEEL_SITE_URL' ) ) {
+			$value = trim( (string) constant( 'GISTWHEEL_SITE_URL' ) );
+			if ( '' !== $value ) {
+				return untrailingslashit( $value );
+			}
+		}
+
+		$saved = trim( (string) self::option( 'bridge_site_url' ) );
+
+		return untrailingslashit( '' !== $saved ? $saved : 'https://gistwheel.com' );
+	}
+
+	/**
 	 * Simple setup checklist used by the admin screen.
 	 *
 	 * @return array
@@ -233,7 +251,7 @@ final class MM_Settings {
 				'label' => __( 'Gistwheel community bridge', 'mediamack-mobile' ),
 				'ok'    => $config['features']['bridge'],
 				'hint'  => $config['features']['bridge']
-					? __( 'Bridge plugin and shared secret detected.', 'mediamack-mobile' )
+					? sprintf( __( 'Shared secret detected. Bridge requests go to %s.', 'mediamack-mobile' ), self::bridge_site_url() )
 					: __( 'Set BRIDGE_SECRET in this site\'s wp-config.php. The bridge plugin must be active on the Gistwheel site.', 'mediamack-mobile' ),
 			),
 			array(

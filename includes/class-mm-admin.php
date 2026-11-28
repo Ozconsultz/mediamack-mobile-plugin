@@ -126,6 +126,7 @@ final class MM_Admin {
 			'linkedin_client_secret',
 			'passkey_url',
 			'telegram_url',
+			'bridge_site_url',
 			'ads_enabled',
 			'admob_app_id',
 			'admob_banner_id',
@@ -262,6 +263,7 @@ final class MM_Admin {
 						self::text_field( 'LinkedIn client secret', 'linkedin_client_secret', '', 'linkedin_client_secret', true, self::secret_hint( 'linkedin' ) );
 						self::text_field( 'Passkey handoff URL', 'passkey_url', MM_Settings::option( 'passkey_url' ), 'passkey_url' );
 						self::text_field( 'Telegram handoff URL', 'telegram_url', MM_Settings::option( 'telegram_url' ), 'telegram_url' );
+						self::text_field( 'Gistwheel bridge site URL', 'bridge_site_url', MM_Settings::bridge_site_url(), 'bridge_site_url' );
 						?>
 					</tbody>
 				</table>

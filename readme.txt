@@ -3,7 +3,7 @@ Contributors: Ozconsultz
 Tags: mediamack, mobile, android, rest-api, authentication
 Requires at least: 5.9
 Tested up to: 6.9
-Stable tag: 1.1.3
+Stable tag: 1.1.4
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -11,7 +11,7 @@ Companion plugin for the Mediamack Android app: token authentication, native sig
 
 == Description ==
 
-This plugin is optional for reading public content, but version 1.1.0 or later is required for the Mediamack app 1.2.0 features. Version 1.1.3 fixes private self-updates, stale update-cache errors and bridge-secret detection. When active, it adds:
+This plugin is optional for reading public content, but version 1.1.0 or later is required for the Mediamack app features. Version 1.1.4 adds server-managed social login that reuses the site's registered OAuth callback. When active, it adds:
 
 * Bearer-token authentication accepted by core WordPress and Gistwheel REST endpoints
 * In-app registration when WordPress allows registration
@@ -47,6 +47,13 @@ Only for messages and bridge-backed features. Install and activate the private b
 Fill the AdMob app ID and ad unit IDs in Settings > Mediamack Mobile > Quick setup > Ad spaces, then enable Send ad configuration to the app. The native app still needs the AdMob SDK and app ID in its build before real ads render.
 
 == Changelog ==
+
+= 1.1.4 =
+* Added `POST /mediamack/v1/auth/social-start`, which builds an authorization URL using the callback URL already registered with Google and LinkedIn by Reviews Pro.
+* Added an early `init` callback handler that consumes only app-generated `mmapp_` OAuth states, leaving normal website social login untouched.
+* Added Google PKCE support and safe `mediamack://auth` return redirects carrying plugin tokens.
+* Fixed provider token exchanges to use form-encoded requests, as required by Google and LinkedIn.
+* Fixed bridge-token issuance: it now posts a correctly canonicalized signed SSO payload to the Gistwheel site instead of looking for bridge routes on the Mediamack site.
 
 = 1.1.3 =
 * Fixed bridge readiness being reported as not configured when BRIDGE_SECRET was set but the bridge plugin was not installed on the Mediamack site.
