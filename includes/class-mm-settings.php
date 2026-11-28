@@ -173,7 +173,9 @@ final class MM_Settings {
 	 * @return bool
 	 */
 	private static function bridge_ready() {
-		return class_exists( 'GMB_Crypto' ) && '' !== self::bridge_secret();
+		// The bridge plugin runs on the Gistwheel site. This site only needs the
+		// shared secret in wp-config.php (or the bridge's DB fallback) to sign SSO.
+		return '' !== self::bridge_secret();
 	}
 
 	/**
@@ -232,7 +234,7 @@ final class MM_Settings {
 				'ok'    => $config['features']['bridge'],
 				'hint'  => $config['features']['bridge']
 					? __( 'Bridge plugin and shared secret detected.', 'mediamack-mobile' )
-					: __( 'Install Gistwheel Mobile Bridge and set BRIDGE_SECRET in wp-config.php.', 'mediamack-mobile' ),
+					: __( 'Set BRIDGE_SECRET in this site\'s wp-config.php. The bridge plugin must be active on the Gistwheel site.', 'mediamack-mobile' ),
 			),
 			array(
 				'label' => __( 'Advanced reviews', 'mediamack-mobile' ),
