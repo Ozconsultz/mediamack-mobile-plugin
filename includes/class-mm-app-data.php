@@ -71,6 +71,10 @@ final class MM_App_Data {
 				),
 			)
 		);
+
+		if ( class_exists( 'MM_App_Parity' ) ) {
+			MM_App_Parity::register_routes();
+		}
 	}
 
 	/**
@@ -141,9 +145,12 @@ final class MM_App_Data {
 			}
 		}
 
+		$items = array_slice( $items, 0, $per_page );
+		$items = self::enrich_feed_items( $items );
+
 		$response = rest_ensure_response(
 			array(
-				'items'      => array_slice( $items, 0, $per_page ),
+				'items'      => $items,
 				'page'       => $page,
 				'per_page'   => $per_page,
 				'total'      => $total,
@@ -154,6 +161,37 @@ final class MM_App_Data {
 		$response->header( 'X-WP-TotalPages', (string) $total_pages );
 
 		return $response;
+	}
+
+	/**
+	 * Adds guarded parity fields to feed rows.
+	 *
+	 * Heavy helpers are limited to the first configured number of rows; later
+	 * rows receive the same keys with empty/default values.
+	 *
+	 * @param array $items Feed rows.
+	 * @return array
+	 */
+	private static function enrich_feed_items( array $items ) {
+		if ( ! class_exists( 'MM_App_Parity' ) ) {
+			return $items;
+		}
+
+		$limit = (int) MM_App_Parity::FEED_ENRICH_LIMIT;
+
+		foreach ( $items as $index => $item ) {
+			$item    = is_array( $item ) ? $item : array();
+			$extras  = MM_App_Parity::feed_extras(
+				absint( $item['target_post_id'] ?? $item['targetPostId'] ?? 0 ),
+				(string) ( $item['entity_type'] ?? $item['entityType'] ?? 'post' ),
+				'community' === ( $item['kind'] ?? '' ) ? absint( $item['id'] ?? 0 ) : 0,
+				absint( $item['user_id'] ?? $item['authorId'] ?? 0 ),
+				$index < $limit
+			);
+			$items[ $index ] = array_merge( $extras, $item );
+		}
+
+		return $items;
 	}
 
 	/**
@@ -217,14 +255,18 @@ final class MM_App_Data {
 		}
 
 		$aggregate = self::aggregate_for( $target_id, $entity_type );
-
-		return rest_ensure_response(
-			array(
-				'review'    => $review,
-				'aggregate' => $aggregate,
-				'targetPost' => $target_id ? self::target_post( $target_id ) : array(),
-			)
+		$response  = array(
+			'review'     => $review,
+			'aggregate'  => $aggregate,
+			'targetPost' => $target_id ? self::target_post( $target_id ) : array(),
 		);
+
+		if ( class_exists( 'MM_App_Parity' ) ) {
+			$extras   = MM_App_Parity::review_extras( $target_id, $entity_type, $id, $user_id );
+			$response = array_merge( $extras, $response );
+		}
+
+		return rest_ensure_response( $response );
 	}
 
 	/**
@@ -643,11 +685,14 @@ final class MM_App_Data {
 	 * @return array
 	 */
 	private static function aggregate_for( $target_id, $entity_type = 'post' ) {
-		if ( ! $target_id || ! class_exists( 'GWR_Repository' ) ) {
-			return array();
+		$aggregate = array();
+
+		if ( $target_id && class_exists( 'GWR_Repository' ) ) {
+			$found     = GWR_Repository::get_aggregate( $target_id, $entity_type ? $entity_type : 'post' );
+			$aggregate = is_array( $found ) ? $found : array();
 		}
 
-		$aggregate = GWR_Repository::get_aggregate( $target_id, $entity_type ? $entity_type : 'post' );
-		return is_array( $aggregate ) ? $aggregate : array();
+		$aggregate['max'] = (float) ( $aggregate['max'] ?? 5 );
+		return $aggregate;
 	}
 }

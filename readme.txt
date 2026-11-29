@@ -3,7 +3,7 @@ Contributors: Ozconsultz
 Tags: mediamack, mobile, android, rest-api, authentication
 Requires at least: 5.9
 Tested up to: 6.9
-Stable tag: 1.3.0
+Stable tag: 1.4.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -11,7 +11,7 @@ Companion plugin for the Mediamack Android app: token authentication, native sig
 
 == Description ==
 
-This plugin is optional for reading public content, but version 1.1.0 or later is required for the Mediamack app features. Version 1.2.0 adds app-verifiable social login state and a combined editorial/community review feed. Version 1.3.0 adds native-app handoffs for the site's existing passkey and Telegram sign-in flows. When active, it adds:
+This plugin is optional for reading public content, but version 1.1.0 or later is required for the Mediamack app features. Version 1.2.0 adds app-verifiable social login state and a combined editorial/community review feed. Version 1.3.0 adds native-app handoffs for the site's existing passkey and Telegram sign-in flows. Version 1.4.0 adds app parity fields for editorial scoring, FAQ, verification provenance, request attribution, viewer state, review forms and community actions. When active, it adds:
 
 * Bearer-token authentication accepted by core WordPress and Gistwheel REST endpoints
 * In-app registration when WordPress allows registration
@@ -20,6 +20,9 @@ This plugin is optional for reading public content, but version 1.1.0 or later i
 * Browser handoffs that reuse Reviews Pro WebAuthn passkeys and the Telegram Login Widget, returning a signed app session
 * Bridge-token upgrade for Gistwheel messages, with the shared secret kept on the server
 * Full review detail with rating criteria, media and aggregate rating
+* Editorial verdict, At a Glance, breakdown, pros/cons, links and FAQ on review responses
+* Community score, verified-badge provenance, request attribution and viewer follow/report state
+* Authenticated review-form, viewer-state, follow and report routes for app actions
 * Combined editorial and community review feed at /wp-json/mediamack/v1/app/reviews
 * Remote feature flags, provider config and ad settings at /wp-json/mediamack/v1/config
 * Upload permission for token-authenticated app users so reviews can include photos
@@ -53,6 +56,12 @@ Only for messages and bridge-backed features. Install and activate the private b
 Fill the AdMob app ID and ad unit IDs in Settings > Mediamack Mobile > Quick setup > Ad spaces, then enable Send ad configuration to the app. The native app still needs the AdMob SDK and app ID in its build before real ads render.
 
 == Changelog ==
+
+= 1.4.0 =
+* Added editorial score, verdict, At a Glance, breakdown, pros/cons, review links and FAQ to `GET /mediamack/v1/app/reviews/{id}` and compact fields to `GET /mediamack/v1/app/reviews`.
+* Added community score, verification provenance and `requestedBy` attribution to review responses, with an explicit `aggregate.max` on every aggregate object.
+* Added `GET /mediamack/v1/app/review-form`, `GET /mediamack/v1/app/viewer-state`, `POST /mediamack/v1/app/follow`, `POST|GET /mediamack/v1/app/reports` and public `GET /mediamack/v1/app/request-transparency`.
+* All third-party helpers are guarded; follow and report actions return a 503 response when the theme community wrappers are unavailable.
 
 = 1.3.0 =
 * Added `?mmapp_auth=passkey|telegram` browser handoffs that drive the existing Reviews Pro WebAuthn and Telegram Login Widget flows and return a signed plugin-token session to `mediamack://auth`.
