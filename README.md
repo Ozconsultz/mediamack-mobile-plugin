@@ -1,16 +1,22 @@
 # Mediamack Mobile — WordPress companion plugin
 
-Public companion plugin for the public [Mediamack Android app](https://github.com/Ozconsultz/mediamack-mobile). The app works with core WordPress REST APIs without it, but the companion plugin is required for native full review details, email OTP, server-managed social login, bridge-token upgrade and server-driven configuration. Version **1.2.0** is required for app-verifiable social login and the combined review feed because it reuses the site's already-registered OAuth callback URL. Version **1.5.1** adds native review requests, richer public request transparency and the complete case-sensitive schema category list. Version **1.5.0** added schema review categories, community leaders and signed message push relay.
+Public companion plugin for the public [Mediamack Android app](https://github.com/Ozconsultz/mediamack-mobile). The app works with core WordPress REST APIs without it, but the companion plugin is required for native full review details, email OTP, server-managed social login, bridge-token upgrade and server-driven configuration. Version **1.2.0** is required for app-verifiable social login and the combined review feed because it reuses the site's already-registered OAuth callback URL. Version **1.5.2** adds schema-specific review request fields. Version **1.5.1** added native review requests, richer public request transparency and the complete case-sensitive schema category list. Version **1.5.0** added schema review categories, community leaders and signed message push relay.
 
 ## Install
 
-1. Download `mediamack-mobile-plugin-1.5.1.zip` from this repository's public **Releases** page.
+1. Download `mediamack-mobile-plugin-1.5.2.zip` from this repository's public **Releases** page.
 2. In WordPress, go to **Plugins → Add New → Upload Plugin** and upload that ZIP.
 3. Activate **Mediamack Mobile**.
 4. Open **Settings → Mediamack Mobile → Quick setup** and follow the Ready / Action needed table.
 5. Confirm `https://mediamack.gistwheel.com/wp-json/mediamack/v1/config` returns `features`, `auth` and `ads`.
 
 Activation creates `wp_mediamack_tokens` and `wp_mediamack_push_tokens`. The app detects the plugin from the public `/wp-json/` index and reads `/mediamack/v1/config` on next launch — no APK rebuild is needed for server-side changes.
+
+## 1.5.2 changelog
+
+- Added public `GET /mediamack/v1/app/review-request-fields?schema=...`, exposing the selected Reviews Pro schema's own item-detail fields with exact case-sensitive names such as `byArtist`.
+- Kept `POST /mediamack/v1/app/request-review` compatible with optional `fields`, still submitting through Reviews Pro's guarded API without granting app users moderator capabilities.
+- Older app builds continue to use the generic note/reference form when this endpoint is unavailable.
 
 ## 1.5.1 changelog
 
@@ -122,10 +128,10 @@ The first install of the updater version is manual because the updater has to ex
 ## Build an installable ZIP locally
 
 ```powershell
-powershell -File scripts/build-zip.ps1 -Version 1.5.1
+powershell -File scripts/build-zip.ps1 -Version 1.5.2
 ```
 
-The generated ZIP is written to `dist/mediamack-mobile-plugin-1.5.1.zip` with this required structure:
+The generated ZIP is written to `dist/mediamack-mobile-plugin-1.5.2.zip` with this required structure:
 
 ```text
 mediamack-mobile/mediamack-mobile.php
@@ -139,7 +145,7 @@ WordPress rejects ZIPs with an extra outer folder such as `wordpress-plugin/medi
 Push a tag:
 
 ```bash
-git tag v1.5.1 && git push origin v1.5.1
+git tag v1.5.2 && git push origin v1.5.2
 ```
 
 The `Release plugin` workflow builds the installable ZIP and attaches it to the public GitHub release.

@@ -199,6 +199,23 @@ final class MM_App_Parity {
 
 		register_rest_route(
 			$ns,
+			'/app/review-request-fields',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( __CLASS__, 'review_request_fields_route' ),
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'schema' => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			$ns,
 			'/app/community-leaders',
 			array(
 				'methods'             => 'GET',
@@ -642,6 +659,79 @@ final class MM_App_Parity {
 				'id'      => absint( $result['id'] ?? 0 ),
 				'message' => self::text( $result['message'] ?? '' ),
 				'status'  => 'pending',
+			)
+		);
+	}
+
+	/**
+	 * GET /mediamack/v1/app/review-request-fields?schema=...
+	 *
+	 * Returns the selected schema's own item-detail fields. Field names are
+	 * emitted exactly as Reviews Pro defines them (for example `byArtist`);
+	 * schema keys are never lowercased or passed through sanitize_key().
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function review_request_fields_route( $request ) {
+		$raw_schema = $request->get_param( 'schema' );
+		$schema     = class_exists( 'MM_Config' ) && method_exists( 'MM_Config', 'sanitize_schema_key' )
+			? MM_Config::sanitize_schema_key( $raw_schema )
+			: sanitize_text_field( is_scalar( $raw_schema ) ? (string) $raw_schema : '' );
+
+		if ( '' === $schema ) {
+			return self::unavailable( 'review request fields' );
+		}
+
+		$definitions = self::call_class_method( 'GWR_Review_Requests', 'schema_fields', array( $schema ) );
+		if ( ! is_array( $definitions ) ) {
+			return self::unavailable( 'review request fields' );
+		}
+
+		$fields = array();
+		foreach ( $definitions as $definition ) {
+			if ( ! is_array( $definition ) || ! empty( $definition['omit'] ) ) {
+				continue;
+			}
+
+			$name = (string) ( $definition['name'] ?? '' );
+			if ( '' === $name ) {
+				continue;
+			}
+
+			$type    = (string) ( $definition['type'] ?? 'text' );
+			$options = array();
+			if ( isset( $definition['options'] ) && is_array( $definition['options'] ) ) {
+				foreach ( $definition['options'] as $value => $label ) {
+					$options[] = array(
+						'value' => (string) $value,
+						'label' => self::text( $label ),
+					);
+				}
+			}
+			if ( 'switch' === $type && array() === $options ) {
+				$options = array(
+					array( 'value' => '', 'label' => __( 'Not specified', 'mediamack-mobile' ) ),
+					array( 'value' => '1', 'label' => self::text( $definition['on_label'] ?? __( 'Yes', 'mediamack-mobile' ) ) ),
+					array( 'value' => '0', 'label' => self::text( $definition['off_label'] ?? __( 'No', 'mediamack-mobile' ) ) ),
+				);
+			}
+
+			$fields[] = array(
+				'name'       => $name,
+				'label'      => self::text( $definition['label'] ?? $name ),
+				'type'       => $type,
+				'multiline'  => in_array( $type, array( 'textarea', 'description' ), true ) || ! empty( $definition['multiline'] ),
+				'required'   => ! empty( $definition['required'] ),
+				'options'    => $options,
+			);
+		}
+
+		return rest_ensure_response(
+			array(
+				'schema' => $schema,
+				'fields' => array_slice( $fields, 0, 40 ),
+				'count'  => count( $fields ),
 			)
 		);
 	}

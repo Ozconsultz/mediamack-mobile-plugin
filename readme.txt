@@ -3,7 +3,7 @@ Contributors: Ozconsultz
 Tags: mediamack, mobile, android, rest-api, authentication
 Requires at least: 5.9
 Tested up to: 6.9
-Stable tag: 1.5.1
+Stable tag: 1.5.2
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -11,7 +11,7 @@ Companion plugin for the Mediamack Android app: token authentication, native sig
 
 == Description ==
 
-This plugin is optional for reading public content, but version 1.1.0 or later is required for the Mediamack app features. Version 1.2.0 adds app-verifiable social login state and a combined editorial/community review feed. Version 1.3.0 adds native-app handoffs for the site's existing passkey and Telegram sign-in flows. Version 1.4.0 adds app parity fields for editorial scoring, FAQ, verification provenance, request attribution, viewer state, review forms and community actions. Version 1.5.0 added schema review categories, community leaders and signed message push relay. Version 1.5.1 adds native review requests, richer public request transparency and the complete case-sensitive schema category list. When active, it adds:
+This plugin is optional for reading public content, but version 1.1.0 or later is required for the Mediamack app features. Version 1.2.0 adds app-verifiable social login state and a combined editorial/community review feed. Version 1.3.0 adds native-app handoffs for the site's existing passkey and Telegram sign-in flows. Version 1.4.0 adds app parity fields for editorial scoring, FAQ, verification provenance, request attribution, viewer state, review forms and community actions. Version 1.5.0 added schema review categories, community leaders and signed message push relay. Version 1.5.1 added native review requests, richer public request transparency and the complete case-sensitive schema category list. Version 1.5.2 adds schema-specific review request fields. When active, it adds:
 
 * Bearer-token authentication accepted by core WordPress and Gistwheel REST endpoints
 * In-app registration when WordPress allows registration
@@ -59,6 +59,11 @@ Only for messages and bridge-backed features. Install and activate the private b
 Fill the AdMob app ID and ad unit IDs in Settings > Mediamack Mobile > Quick setup > Ad spaces, then enable Send ad configuration to the app. The native app still needs the AdMob SDK and app ID in its build before real ads render.
 
 == Changelog ==
+
+= 1.5.2 =
+* Added public `GET /mediamack/v1/app/review-request-fields?schema=...`, exposing the selected schema's own item-detail fields with exact case-sensitive names such as `byArtist`.
+* Kept `POST /mediamack/v1/app/request-review` compatible with optional `fields`, still submitting through Reviews Pro's guarded API without granting moderator capabilities to app users.
+* Older app builds continue to use the generic note/reference form when this endpoint is unavailable.
 
 = 1.5.1 =
 * Added authenticated `POST /mediamack/v1/app/request-review`, submitting through Reviews Pro's guarded API without granting moderator capabilities to app users.
