@@ -155,6 +155,25 @@ final class MM_App_Parity {
 				),
 			)
 		);
+
+		register_rest_route(
+			$ns,
+			'/app/community-leaders',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( __CLASS__, 'community_leaders_route' ),
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'limit' => array(
+						'required'          => false,
+						'type'              => 'integer',
+						'minimum'           => 1,
+						'maximum'           => 12,
+						'sanitize_callback' => 'absint',
+					),
+				),
+			)
+		);
 	}
 
 	/**
@@ -532,6 +551,19 @@ final class MM_App_Parity {
 		}
 
 		return rest_ensure_response( $data );
+	}
+
+	/**
+	 * GET /mediamack/v1/app/community-leaders
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response
+	 */
+	public static function community_leaders_route( $request ) {
+		$limit = absint( $request->get_param( 'limit' ) );
+		$limit = $limit > 0 ? max( 1, min( 12, $limit ) ) : 5;
+
+		return rest_ensure_response( self::community_leaders( $limit ) );
 	}
 
 	/**
@@ -1048,6 +1080,276 @@ final class MM_App_Parity {
 			'requestedBy'        => array(),
 			'viewerState'        => self::viewer_defaults(),
 		);
+	}
+
+	/**
+	 * Returns the public community leaderboards.
+	 *
+	 * @param int $limit Maximum entries per list.
+	 * @return array{reviewers:array,requesters:array}
+	 */
+	private static function community_leaders( $limit ) {
+		return array(
+			'reviewers'  => self::top_reviewers( $limit ),
+			'requesters' => self::top_requesters( $limit ),
+		);
+	}
+
+	/**
+	 * Builds the ranked reviewer list for the app.
+	 *
+	 * The theme helper is preferred. Fallbacks use only public Reviews Pro
+	 * APIs; no plugin table is read or written directly.
+	 *
+	 * @param int $limit Maximum reviewers.
+	 * @return array
+	 */
+	private static function top_reviewers( $limit ) {
+		$rows = self::call_func( 'mediamack_get_top_reviewers', array( $limit ) );
+
+		if ( ! is_array( $rows ) ) {
+			$analytics = self::call_class_method( 'GWR_Repository', 'analytics', array( $limit ) );
+			$rows      = is_array( $analytics ) && is_array( $analytics['top_reviewers'] ?? null ) ? $analytics['top_reviewers'] : array();
+		}
+
+		$out = array();
+		foreach ( (array) $rows as $row ) {
+			if ( ! is_object( $row ) && ! is_array( $row ) ) {
+				continue;
+			}
+			$row     = (array) $row;
+			$user_id = absint( $row['user_id'] ?? ( $row['userId'] ?? 0 ) );
+			if ( ! $user_id ) {
+				continue;
+			}
+
+			$user = function_exists( 'get_userdata' ) ? get_userdata( $user_id ) : false;
+			if ( ! $user && '' === self::text( $row['name'] ?? '' ) ) {
+				continue;
+			}
+
+			$name = self::text( $row['name'] ?? ( $row['display_name'] ?? '' ) );
+			if ( '' === $name && $user ) {
+				$name = self::text( $user->display_name );
+			}
+			if ( '' === $name ) {
+				$name = __( 'Community member', 'mediamack-mobile' );
+			}
+
+			$url = esc_url_raw( self::text( $row['url'] ?? '' ) );
+			if ( '' === $url && $user && function_exists( 'get_author_posts_url' ) ) {
+				$url = esc_url_raw( (string) get_author_posts_url( $user_id ) );
+			}
+
+			$avatar = function_exists( 'get_avatar_url' )
+				? esc_url_raw( (string) get_avatar_url( $user_id, array( 'size' => 96 ) ) )
+				: '';
+
+			$stats = function_exists( 'gwrp_get_reviewer_stats' )
+				? self::call_func( 'gwrp_get_reviewer_stats', array( $user_id ) )
+				: array();
+			$stats = is_array( $stats ) ? $stats : array();
+
+			$reviews = absint( $row['reviews'] ?? ( $row['total'] ?? ( $stats['reviews'] ?? ( $stats['total_reviews'] ?? 0 ) ) ) );
+			$average = (float) ( $row['average'] ?? ( $row['avg_rating'] ?? ( $stats['average'] ?? 0 ) ) );
+			$helpful = absint( $row['helpful'] ?? ( $row['helpful_votes'] ?? ( $stats['helpful_votes'] ?? 0 ) ) );
+
+			if ( isset( $row['verified'] ) ) {
+				$verified = (bool) $row['verified'];
+			} elseif ( isset( $stats['verified'] ) ) {
+				$verified = (bool) $stats['verified'];
+			} else {
+				$verified = (bool) self::call_func( 'gwrp_is_verified', array( $user_id ) );
+			}
+
+			$out[] = array(
+				'userId'   => $user_id,
+				'name'     => $name,
+				'url'      => $url,
+				'avatar'   => $avatar,
+				'reviews'  => $reviews,
+				'average'  => $average,
+				'helpful'  => $helpful,
+				'verified' => $verified,
+				'badges'   => self::leader_badges( $row['badges'] ?? ( $stats['badges'] ?? array() ) ),
+			);
+		}
+
+		return array_slice( $out, 0, $limit );
+	}
+
+	/**
+	 * Builds the ranked requester list for the app.
+	 *
+	 * @param int $limit Maximum requesters.
+	 * @return array
+	 */
+	private static function top_requesters( $limit ) {
+		$rows = self::call_func( 'mediamack_get_top_requesters', array( $limit ) );
+		if ( ! is_array( $rows ) ) {
+			$rows = self::fallback_top_requesters( $limit );
+		}
+
+		$out = array();
+		foreach ( (array) $rows as $row ) {
+			if ( ! is_object( $row ) && ! is_array( $row ) ) {
+				continue;
+			}
+			$row     = (array) $row;
+			$user_id = absint( $row['user_id'] ?? ( $row['userId'] ?? 0 ) );
+			if ( ! $user_id ) {
+				continue;
+			}
+
+			$user = function_exists( 'get_userdata' ) ? get_userdata( $user_id ) : false;
+			if ( ! $user && '' === self::text( $row['name'] ?? '' ) ) {
+				continue;
+			}
+
+			$name = self::text( $row['name'] ?? ( $row['display_name'] ?? '' ) );
+			if ( '' === $name && $user ) {
+				$name = self::text( $user->display_name );
+			}
+			if ( '' === $name ) {
+				$name = __( 'Community member', 'mediamack-mobile' );
+			}
+
+			$url = esc_url_raw( self::text( $row['url'] ?? '' ) );
+			if ( '' === $url && $user && function_exists( 'get_author_posts_url' ) ) {
+				$url = esc_url_raw( (string) get_author_posts_url( $user_id ) );
+			}
+
+			$avatar = function_exists( 'get_avatar_url' )
+				? esc_url_raw( (string) get_avatar_url( $user_id, array( 'size' => 96 ) ) )
+				: '';
+
+			$out[] = array(
+				'userId'    => $user_id,
+				'name'      => $name,
+				'url'       => $url,
+				'avatar'    => $avatar,
+				'requests'  => absint( $row['requests'] ?? ( $row['total'] ?? 0 ) ),
+				'fulfilled' => absint( $row['fulfilled'] ?? 0 ),
+			);
+		}
+
+		return array_slice( $out, 0, $limit );
+	}
+
+	/**
+	 * Fallback requester ranking using the public request list API.
+	 *
+	 * @param int $limit Maximum requesters.
+	 * @return array
+	 */
+	private static function fallback_top_requesters( $limit ) {
+		if ( ! class_exists( 'GWR_Review_Requests' ) || ! method_exists( 'GWR_Review_Requests', 'get_requests' ) ) {
+			return array();
+		}
+		if ( method_exists( 'GWR_Review_Requests', 'ready' ) && ! self::call_class_method( 'GWR_Review_Requests', 'ready' ) ) {
+			return array();
+		}
+
+		$tally = array();
+		for ( $page = 1; $page <= 10; $page += 1 ) {
+			$rows = self::call_class_method(
+				'GWR_Review_Requests',
+				'get_requests',
+				array(
+					array(
+						'status'   => 'approved',
+						'per_page' => 100,
+						'paged'    => $page,
+						'orderby'  => 'created_at',
+						'order'    => 'DESC',
+					),
+				)
+			);
+			if ( ! is_array( $rows ) || empty( $rows ) ) {
+				break;
+			}
+
+			foreach ( $rows as $row ) {
+				$row = is_object( $row ) ? (array) $row : ( is_array( $row ) ? $row : array() );
+				if ( ! $row ) {
+					continue;
+				}
+
+				$user_id = absint( $row['user_id'] ?? 0 );
+				if ( ! $user_id ) {
+					continue;
+				}
+				if ( ! isset( $tally[ $user_id ] ) ) {
+					$tally[ $user_id ] = array(
+						'user_id'   => $user_id,
+						'requests'  => 0,
+						'fulfilled' => 0,
+					);
+				}
+				++$tally[ $user_id ]['requests'];
+				if ( absint( $row['fulfilled_review_id'] ?? 0 ) > 0 ) {
+					++$tally[ $user_id ]['fulfilled'];
+				}
+			}
+
+			if ( count( $rows ) < 100 ) {
+				break;
+			}
+		}
+
+		uasort(
+			$tally,
+			static function ( $a, $b ) {
+				if ( $a['requests'] !== $b['requests'] ) {
+					return $b['requests'] <=> $a['requests'];
+				}
+				if ( $a['fulfilled'] !== $b['fulfilled'] ) {
+					return $b['fulfilled'] <=> $a['fulfilled'];
+				}
+				return $a['user_id'] <=> $b['user_id'];
+			}
+		);
+
+		return array_slice( array_values( $tally ), 0, $limit );
+	}
+
+	/**
+	 * Normalizes public badge rows for leader responses.
+	 *
+	 * @param mixed $badges Raw badges.
+	 * @return array
+	 */
+	private static function leader_badges( $badges ) {
+		$out = array();
+		foreach ( (array) $badges as $badge ) {
+			if ( is_string( $badge ) || is_numeric( $badge ) ) {
+				$label = self::text( $badge );
+				if ( '' !== $label ) {
+					$out[] = array( 'label' => $label );
+				}
+				continue;
+			}
+			if ( ! is_array( $badge ) && ! is_object( $badge ) ) {
+				continue;
+			}
+
+			$badge = (array) $badge;
+			$label = self::text( $badge['label'] ?? ( $badge['name'] ?? '' ) );
+			if ( '' === $label ) {
+				continue;
+			}
+
+			$entry = array( 'label' => $label );
+			foreach ( array( 'description', 'icon' ) as $key ) {
+				$value = self::text( $badge[ $key ] ?? '' );
+				if ( '' !== $value ) {
+					$entry[ $key ] = $value;
+				}
+			}
+			$out[] = $entry;
+		}
+
+		return $out;
 	}
 
 	/**

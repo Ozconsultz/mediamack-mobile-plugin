@@ -1,16 +1,24 @@
 # Mediamack Mobile — WordPress companion plugin
 
-Private companion plugin for the public [Mediamack Android app](https://github.com/Ozconsultz/mediamack-mobile). The app works with core WordPress REST APIs without it, but the companion plugin is required for native full review details, email OTP, server-managed social login, bridge-token upgrade and server-driven configuration. Version **1.2.0** is required for app-verifiable social login and the combined review feed because it reuses the site's already-registered OAuth callback URL.
+Public companion plugin for the public [Mediamack Android app](https://github.com/Ozconsultz/mediamack-mobile). The app works with core WordPress REST APIs without it, but the companion plugin is required for native full review details, email OTP, server-managed social login, bridge-token upgrade and server-driven configuration. Version **1.2.0** is required for app-verifiable social login and the combined review feed because it reuses the site's already-registered OAuth callback URL. Version **1.5.0** adds schema review categories, community leaders and signed message push relay.
 
 ## Install
 
-1. Download `mediamack-mobile-plugin-1.2.0.zip` from this repository's private **Releases** page.
+1. Download `mediamack-mobile-plugin-1.5.0.zip` from this repository's public **Releases** page.
 2. In WordPress, go to **Plugins → Add New → Upload Plugin** and upload that ZIP.
 3. Activate **Mediamack Mobile**.
 4. Open **Settings → Mediamack Mobile → Quick setup** and follow the Ready / Action needed table.
 5. Confirm `https://mediamack.gistwheel.com/wp-json/mediamack/v1/config` returns `features`, `auth` and `ads`.
 
 Activation creates `wp_mediamack_tokens` and `wp_mediamack_push_tokens`. The app detects the plugin from the public `/wp-json/` index and reads `/mediamack/v1/config` on next launch — no APK rebuild is needed for server-side changes.
+
+## 1.5.0 changelog
+
+- Added `schemaCategories` and `schemaCards` to `/mediamack/v1/config`, plus optional `?schema=` filtering on `/mediamack/v1/app/reviews` with corrected totals.
+- Added public `GET /mediamack/v1/app/community-leaders?limit=5` (maximum 12) with reviewer and requester leaderboards.
+- Added public `POST /mediamack/v1/push/relay` for signed message push forwarding, with a `push` feature flag in app config.
+
+Third-party helpers are availability-guarded. No secret values are included in this repository or in any app response.
 
 ## Quick setup for a non-technical admin
 
@@ -65,7 +73,7 @@ This keeps the site's email template, expiry and registration policy intact whil
 
 | Method | Route | Auth | Request / result |
 | --- | --- | --- | --- |
-| `GET` | `/mediamack/v1/config` | Public | Site info + `features`, `auth`, `ads` |
+| `GET` | `/mediamack/v1/config` | Public | Site info + `features`, `auth`, `ads`, `schemaCategories`, `schemaCards` |
 | `POST` | `/mediamack/v1/auth/otp/request` | Public | `{ "email": "..." }` → `{ sent, message, expiresIn, source? }` |
 | `POST` | `/mediamack/v1/auth/otp/verify` | Public | `{ "email": "...", "code": "000000" }` → plugin session |
 | `POST` | `/mediamack/v1/auth/social-start` | Public | `{ "provider": "google", "state"?: "mmapp_..." }` → `{ authorizationUrl, provider, state, expiresIn }` |
@@ -73,6 +81,8 @@ This keeps the site's email template, expiry and registration policy intact whil
 | `POST` | `/mediamack/v1/auth/bridge-token` | Plugin bearer token | → `{ token, expiresAt, user? }` |
 | `GET` | `/mediamack/v1/app/reviews` | Public | Combined editorial/community feed with `items`, `page`, `per_page`, `total`, `totalPages` |
 | `GET` | `/mediamack/v1/app/reviews/{id}` | Public, with owner/admin visibility for unreviewed items | `{ review, aggregate, targetPost }` including criteria, media, permalink and aggregate rating |
+| `GET` | `/mediamack/v1/app/community-leaders` | Public | `?limit=5` (max 12) → `{ reviewers, requesters }` |
+| `POST` | `/mediamack/v1/push/relay` | Public, signed payload | `{ payload, signature }` → `{ ok, sent }` |
 
 The bridge-token endpoint signs an SSO payload with the shared secret and sends it by server-to-server POST to `/wp-json/gistwheel-bridge/v1/auth/sso-exchange` on the site set in **Settings → Mediamack Mobile → Gistwheel bridge site URL** (or the `GISTWHEEL_SITE_URL` constant; default `https://gistwheel.com`). The bridge plugin itself runs on that site, not on the Mediamack site. The secret never leaves the server and bridge tokens are not accepted on `/mediamack/v1`, `/gistwheel/v1` or `/wp/v2`.
 
@@ -89,15 +99,15 @@ The plugin exposes ad IDs publicly because ad unit IDs are not secrets. To activ
 
 The plugin only stores and exposes configuration. It does not inject ad scripts into the website.
 
-## Private self-updater
+## WordPress self-updater
 
-Version 1.0.1 added a WordPress admin updater for this private repository.
+Version 1.0.1 added a WordPress admin updater for this repository. The repository is now public, so a token is optional; it can still be supplied to raise GitHub API limits.
 
 1. In WP Admin, go to **Settings → Mediamack Mobile**.
-2. Paste a GitHub fine-grained personal access token with **Contents: Read-only** access to `Ozconsultz/mediamack-mobile-plugin`. A classic token with `repo` scope also works.
+2. Optionally paste a GitHub fine-grained personal access token with **Contents: Read-only** access to `Ozconsultz/mediamack-mobile-plugin`. A classic token with `repo` scope also works.
 3. Click **Save token**, then **Check for updates**.
 
-The token is encrypted with the site's `AUTH_KEY` before being stored. It is only sent to GitHub's REST API for this repository and its release assets, and it is stripped before GitHub redirects the asset download to its CDN. Normal plugin updates then appear on **Plugins → Installed Plugins**. Releases are cached for six hours.
+Any saved token is encrypted with the site's `AUTH_KEY` before being stored. It is only sent to GitHub's REST API for this repository and its release assets, and it is stripped before GitHub redirects the asset download to its CDN. Normal plugin updates then appear on **Plugins → Installed Plugins**. Releases are cached for six hours.
 
 Version 1.1.1 fixed installs that reported "not found" after WordPress detected an available update: private release browser URLs return 404, so the updater now uses the authenticated REST asset URL. Version 1.1.2 additionally clears stale update transients on activation/upgrade. Version 1.1.3 reports the bridge as ready from `BRIDGE_SECRET` alone; the bridge plugin itself belongs on the Gistwheel site. Version 1.1.4 adds server-managed social login so the app uses the same registered Google/LinkedIn callback URL as the website. Version 1.2.0 lets the app supply and verify the OAuth state and serves a combined editorial/community review feed.
 
@@ -106,10 +116,10 @@ The first install of the updater version is manual because the updater has to ex
 ## Build an installable ZIP locally
 
 ```powershell
-powershell -File scripts/build-zip.ps1 -Version 1.2.0
+powershell -File scripts/build-zip.ps1 -Version 1.5.0
 ```
 
-The generated ZIP is written to `dist/mediamack-mobile-plugin-1.2.0.zip` with this required structure:
+The generated ZIP is written to `dist/mediamack-mobile-plugin-1.5.0.zip` with this required structure:
 
 ```text
 mediamack-mobile/mediamack-mobile.php
@@ -123,13 +133,13 @@ WordPress rejects ZIPs with an extra outer folder such as `wordpress-plugin/medi
 Push a tag:
 
 ```bash
-git tag v1.2.0 && git push origin v1.2.0
+git tag v1.5.0 && git push origin v1.5.0
 ```
 
-The `Release plugin` workflow builds the installable ZIP and attaches it to the private GitHub release.
+The `Release plugin` workflow builds the installable ZIP and attaches it to the public GitHub release.
 
 ## Privacy notes
 
-- This repository is private while the app repository is public.
+- This repository and the app repository are public; the Gistwheel bridge repository is private.
 - Never commit GitHub tokens, WordPress application passwords, Expo credentials, OAuth client secrets or `BRIDGE_SECRET` here.
 - Provider secrets are read from wp-config or the private filter and are never included in `/mediamack/v1/config`.

@@ -45,7 +45,7 @@ jobs:
           name: mediamack-mobile-plugin
           path: dist/*.zip
 
-      - name: Publish private GitHub release
+      - name: Publish GitHub release
         if: startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:

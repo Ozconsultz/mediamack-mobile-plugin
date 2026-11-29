@@ -38,6 +38,7 @@ final class MM_Settings {
 				'messages' => self::bridge_ready(),
 				'reviews'  => class_exists( 'GWR_Repository' ),
 				'articles' => true,
+				'push'     => true,
 			),
 			'auth'     => array(
 				'google'   => array(

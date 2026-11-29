@@ -144,17 +144,28 @@ final class MM_Push {
 	}
 
 	/**
-	 * Sends a notification to all registered devices in batches of 100.
+	 * Sends a notification to one user or all registered devices in batches of 100.
 	 *
-	 * @param string $title Notification title.
-	 * @param string $body  Notification body.
-	 * @param array  $data  Custom data delivered with the notification.
+	 * @param string $title   Notification title.
+	 * @param string $body    Notification body.
+	 * @param array  $data    Custom data delivered with the notification.
+	 * @param int    $user_id Optional user ID. Zero broadcasts to every device.
 	 * @return int Number of batches accepted by Expo.
 	 */
-	public static function send( $title, $body, $data = array() ) {
+	public static function send( $title, $body, $data = array(), $user_id = 0 ) {
 		global $wpdb;
 
-		$tokens = $wpdb->get_col( "SELECT DISTINCT token FROM {$wpdb->prefix}mediamack_push_tokens LIMIT 5000" ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		$table   = $wpdb->prefix . 'mediamack_push_tokens';
+		$user_id = absint( $user_id );
+
+		if ( $user_id > 0 ) {
+			$tokens = $wpdb->get_col(
+				$wpdb->prepare( "SELECT DISTINCT token FROM {$table} WHERE user_id = %d LIMIT 5000", $user_id ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			);
+		} else {
+			$tokens = $wpdb->get_col( "SELECT DISTINCT token FROM {$table} LIMIT 5000" ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		}
+
 		if ( empty( $tokens ) ) {
 			return 0;
 		}
@@ -184,11 +195,52 @@ final class MM_Push {
 				)
 			);
 
-			if ( ! is_wp_error( $response ) && wp_remote_retrieve_response_code( $response ) < 300 ) {
-				++$sent;
+			if ( ! is_wp_error( $response ) ) {
+				self::cleanup_invalid_tokens( $batch, $response );
+				if ( wp_remote_retrieve_response_code( $response ) < 300 ) {
+					++$sent;
+				}
 			}
 		}
 
 		return $sent;
+	}
+
+	/**
+	 * Removes tokens Expo reports as invalid.
+	 *
+	 * @param array    $tokens   Tokens sent in this batch, in request order.
+	 * @param mixed    $response HTTP response from Expo.
+	 * @return void
+	 */
+	private static function cleanup_invalid_tokens( array $tokens, $response ) {
+		global $wpdb;
+
+		$body = json_decode( wp_remote_retrieve_body( $response ), true );
+		if ( ! is_array( $body ) || empty( $body['data'] ) || ! is_array( $body['data'] ) ) {
+			return;
+		}
+
+		foreach ( $body['data'] as $index => $result ) {
+			if ( ! is_array( $result ) || 'error' !== (string) ( $result['status'] ?? '' ) ) {
+				continue;
+			}
+
+			$details = is_array( $result['details'] ?? null ) ? $result['details'] : array();
+			if ( 'InvalidExpoToken' !== (string) ( $details['error'] ?? '' ) ) {
+				continue;
+			}
+
+			$token = $tokens[ $index ] ?? '';
+			if ( ! is_string( $token ) || '' === $token ) {
+				continue;
+			}
+
+			$wpdb->delete(
+				$wpdb->prefix . 'mediamack_push_tokens',
+				array( 'token' => $token ),
+				array( '%s' )
+			);
+		}
 	}
 }

@@ -61,11 +61,15 @@ final class MM_Config {
 			}
 		}
 
+		$schema_categories = self::schema_categories();
+
 		$payload = array(
-			'name'        => get_bloginfo( 'name' ),
-			'description' => get_bloginfo( 'description' ),
-			'url'         => home_url( '/' ),
-			'categories'  => $categories,
+			'name'             => get_bloginfo( 'name' ),
+			'description'      => get_bloginfo( 'description' ),
+			'url'              => home_url( '/' ),
+			'categories'       => $categories,
+			'schemaCategories' => $schema_categories,
+			'schemaCards'      => array_slice( $schema_categories, 0, 8 ),
 		);
 
 		// The app reads these flags to show only the features this site can
@@ -73,5 +77,132 @@ final class MM_Config {
 		$payload = array_merge( $payload, MM_Settings::app_config() );
 
 		return rest_ensure_response( $payload );
+	}
+
+	/**
+	 * Returns public review schema categories.
+	 *
+	 * Every third-party source is guarded. Schema identifiers are
+	 * case-sensitive (for example `MusicRecording`), so keys are preserved
+	 * exactly instead of being passed through sanitize_key().
+	 *
+	 * @return array<int,array{id:string,name:string,slug:string,count:int}>
+	 */
+	public static function schema_categories() {
+		$raw = array();
+
+		if ( function_exists( 'gwrp_get_all_schemas' ) ) {
+			$found = call_user_func( 'gwrp_get_all_schemas' );
+			if ( is_array( $found ) ) {
+				$raw = $found;
+			}
+		}
+
+		if ( empty( $raw ) && class_exists( 'GWR_Schema_Mapping' ) && method_exists( 'GWR_Schema_Mapping', 'schema_types' ) ) {
+			$found = call_user_func( array( 'GWR_Schema_Mapping', 'schema_types' ) );
+			if ( is_array( $found ) ) {
+				$raw = $found;
+			}
+		}
+
+		if ( empty( $raw ) && function_exists( 'wp_review_get_supported_schema_types' ) ) {
+			$found = call_user_func( 'wp_review_get_supported_schema_types' );
+			if ( is_array( $found ) ) {
+				$raw = $found;
+			}
+		}
+
+		$categories = array();
+		$seen       = array();
+
+		foreach ( $raw as $key => $definition ) {
+			$key = self::clean_schema_key( $key );
+			if ( '' === $key || 'none' === $key || isset( $seen[ $key ] ) ) {
+				continue;
+			}
+
+			$label = $key;
+			if ( is_array( $definition ) ) {
+				if ( ! empty( $definition['deprecated'] ) ) {
+					continue;
+				}
+				$label = $definition['label'] ?? ( $definition['name'] ?? $key );
+			} elseif ( is_scalar( $definition ) ) {
+				$label = (string) $definition;
+			}
+
+			$label = self::schema_label( $label );
+			if ( '' === $label ) {
+				$label = $key;
+			}
+
+			$seen[ $key ] = true;
+			$categories[] = array(
+				'id'    => $key,
+				'name'  => $label,
+				'slug'  => $key,
+				'count' => 0,
+			);
+		}
+
+		return $categories;
+	}
+
+	/**
+	 * Sanitizes a schema key against the public schema categories.
+	 *
+	 * @param mixed $value Raw value.
+	 * @return string Empty string when the key is not a supported schema.
+	 */
+	public static function sanitize_schema_key( $value ) {
+		$key = self::clean_schema_key( $value );
+		if ( '' === $key ) {
+			return '';
+		}
+
+		foreach ( self::schema_categories() as $category ) {
+			if ( $key === $category['id'] ) {
+				return $key;
+			}
+		}
+
+		return '';
+	}
+
+	/**
+	 * Cleans a case-sensitive schema key without lowercasing it.
+	 *
+	 * @param mixed $value Raw value.
+	 * @return string
+	 */
+	private static function clean_schema_key( $value ) {
+		if ( ! is_scalar( $value ) ) {
+			return '';
+		}
+
+		$key = trim( (string) $value );
+		return function_exists( 'sanitize_text_field' ) ? sanitize_text_field( $key ) : $key;
+	}
+
+	/**
+	 * Normalizes a human-readable schema label.
+	 *
+	 * @param mixed $value Raw label.
+	 * @return string
+	 */
+	private static function schema_label( $value ) {
+		if ( ! is_scalar( $value ) ) {
+			return '';
+		}
+
+		$label = (string) $value;
+		if ( function_exists( 'wp_strip_all_tags' ) ) {
+			$label = wp_strip_all_tags( $label );
+		}
+		if ( function_exists( 'sanitize_text_field' ) ) {
+			$label = sanitize_text_field( $label );
+		}
+
+		return trim( $label );
 	}
 }

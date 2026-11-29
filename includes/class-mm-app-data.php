@@ -51,6 +51,11 @@ final class MM_App_Data {
 						'default'           => 10,
 						'sanitize_callback' => 'absint',
 					),
+					'schema'   => array(
+						'required'          => false,
+						'type'              => 'string',
+						'sanitize_callback' => array( 'MM_Config', 'sanitize_schema_key' ),
+					),
 				),
 			)
 		);
@@ -91,6 +96,7 @@ final class MM_App_Data {
 		$page     = max( 1, absint( $request->get_param( 'page' ) ) );
 		$per_page = absint( $request->get_param( 'per_page' ) );
 		$per_page = $per_page > 0 ? min( 100, $per_page ) : 10;
+		$schema   = self::request_schema( $request );
 
 		$category_id = self::reviews_category_id();
 
@@ -105,6 +111,13 @@ final class MM_App_Data {
 			'orderby' => 'created_at',
 			'order'   => 'DESC',
 		);
+
+		// Schema filtering happens in this companion because neither upstream
+		// list endpoint accepts a schema argument. Pagination and totals are
+		// recomputed after both sources have been filtered.
+		if ( '' !== $schema ) {
+			return self::filtered_review_feed( $page, $per_page, $schema, $editorial_params, $community_params );
+		}
 
 		$editorial_total = self::internal_total( '/wp/v2/posts', $editorial_params );
 		$community_total = self::internal_total( '/gistwheel/v1/reviews', $community_params );
@@ -148,17 +161,182 @@ final class MM_App_Data {
 		$items = array_slice( $items, 0, $per_page );
 		$items = self::enrich_feed_items( $items );
 
+		return self::feed_response( $items, $page, $per_page, $schema, $total, $total_pages );
+	}
+
+	/**
+	 * Sanitizes the optional schema argument for the feed.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return string
+	 */
+	private static function request_schema( $request ) {
+		if ( ! class_exists( 'MM_Config' ) || ! method_exists( 'MM_Config', 'sanitize_schema_key' ) ) {
+			return '';
+		}
+
+		return MM_Config::sanitize_schema_key( $request->get_param( 'schema' ) );
+	}
+
+	/**
+	 * Builds the paginated feed after filtering both sources by schema.
+	 *
+	 * @param int    $page             Requested page.
+	 * @param int    $per_page         Items per page.
+	 * @param string $schema           Validated schema key.
+	 * @param array  $editorial_params Core posts query parameters.
+	 * @param array  $community_params Reviews Pro query parameters.
+	 * @return WP_REST_Response
+	 */
+	private static function filtered_review_feed( $page, $per_page, $schema, array $editorial_params, array $community_params ) {
+		$editorial_items = self::filtered_source_items( '/wp/v2/posts', $editorial_params, $schema, 'editorial' );
+		$community_items = self::filtered_source_items( '/gistwheel/v1/reviews', $community_params, $schema, 'community' );
+
+		$items       = array_merge( $editorial_items, $community_items );
+		$total       = count( $items );
+		$total_pages = (int) ceil( $total / $per_page );
+		$offset      = ( $page - 1 ) * $per_page;
+
+		$page_items = self::enrich_feed_items( array_slice( $items, $offset, $per_page ) );
+
+		return self::feed_response( $page_items, $page, $per_page, $schema, $total, $total_pages );
+	}
+
+	/**
+	 * Reads a whole source list and keeps only rows whose target uses $schema.
+	 *
+	 * Neither upstream endpoint supports a schema argument, so larger slices
+	 * are fetched and filtered here. Totals are counted after filtering.
+	 *
+	 * @param string $route    REST route.
+	 * @param array  $params   Query parameters.
+	 * @param string $schema   Validated schema key.
+	 * @param string $kind     editorial|community.
+	 * @return array
+	 */
+	private static function filtered_source_items( $route, array $params, $schema, $kind ) {
+		$count = self::internal_request( $route, array_merge( $params, array( 'page' => 1, 'per_page' => 1 ) ) );
+		if ( is_wp_error( $count ) ) {
+			return array();
+		}
+
+		$total = max( 0, (int) $count['total'] );
+		if ( ! $total ) {
+			return array();
+		}
+
+		$source_per_page = 100;
+		$pages           = (int) ceil( $total / $source_per_page );
+		$items           = array();
+
+		for ( $page = 1; $page <= $pages; $page += 1 ) {
+			$result = self::internal_request(
+				$route,
+				array_merge( $params, array( 'page' => $page, 'per_page' => $source_per_page ) )
+			);
+			if ( is_wp_error( $result ) || ! is_array( $result['data'] ) ) {
+				continue;
+			}
+
+			foreach ( $result['data'] as $row ) {
+				if ( ! is_array( $row ) ) {
+					continue;
+				}
+
+				if ( 'editorial' === $kind ) {
+					$target_id = absint( $row['id'] ?? 0 );
+					$item      = self::map_editorial_review( $row );
+				} else {
+					$target_id = absint( $row['target_post_id'] ?? $row['targetPostId'] ?? 0 );
+					$item      = self::map_community_review( $row );
+				}
+
+				if ( ! $target_id || $schema !== self::post_schema( $target_id ) ) {
+					continue;
+				}
+				if ( $item ) {
+					$items[] = $item;
+				}
+			}
+		}
+
+		return $items;
+	}
+
+	/**
+	 * Resolves the schema of a reviewed target post.
+	 *
+	 * @param int $post_id Target post ID.
+	 * @return string
+	 */
+	private static function post_schema( $post_id ) {
+		$post_id = absint( $post_id );
+		if ( ! $post_id ) {
+			return '';
+		}
+
+		$schema = '';
+		if ( function_exists( 'gwrp_get_schema_type' ) ) {
+			$found = call_user_func( 'gwrp_get_schema_type', $post_id );
+			if ( is_array( $found ) ) {
+				$schema = (string) ( $found['schema'] ?? ( $found['key'] ?? '' ) );
+			} elseif ( is_string( $found ) ) {
+				$schema = $found;
+			}
+		}
+
+		if ( '' === $schema && class_exists( 'GWR_Schema_Mapping' ) && method_exists( 'GWR_Schema_Mapping', 'for_post' ) ) {
+			$mapped = call_user_func( array( 'GWR_Schema_Mapping', 'for_post' ), $post_id );
+			if ( is_array( $mapped ) ) {
+				$schema = (string) ( $mapped['schema'] ?? '' );
+			}
+		}
+
+		return self::schema_key_value( $schema );
+	}
+
+	/**
+	 * Cleans a case-sensitive schema key without lowercasing it.
+	 *
+	 * @param mixed $value Raw value.
+	 * @return string
+	 */
+	private static function schema_key_value( $value ) {
+		if ( ! is_scalar( $value ) ) {
+			return '';
+		}
+
+		$key = trim( (string) $value );
+		return function_exists( 'sanitize_text_field' ) ? sanitize_text_field( $key ) : $key;
+	}
+
+	/**
+	 * Builds the common feed response with pagination headers.
+	 *
+	 * @param array  $items       Feed rows.
+	 * @param int    $page        Current page.
+	 * @param int    $per_page    Items per page.
+	 * @param string $schema      Applied schema key.
+	 * @param int    $total       Total matching items.
+	 * @param int    $total_pages Total pages.
+	 * @return WP_REST_Response
+	 */
+	private static function feed_response( array $items, $page, $per_page, $schema, $total, $total_pages ) {
 		$response = rest_ensure_response(
 			array(
 				'items'      => $items,
 				'page'       => $page,
 				'per_page'   => $per_page,
+				'schema'     => $schema,
 				'total'      => $total,
 				'totalPages' => $total_pages,
 			)
 		);
-		$response->header( 'X-WP-Total', (string) $total );
-		$response->header( 'X-WP-TotalPages', (string) $total_pages );
+
+		if ( is_object( $response ) && method_exists( $response, 'header' ) ) {
+			$response->header( 'X-WP-Total', (string) $total );
+			$response->header( 'X-WP-TotalPages', (string) $total_pages );
+		}
 
 		return $response;
 	}

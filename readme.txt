@@ -3,7 +3,7 @@ Contributors: Ozconsultz
 Tags: mediamack, mobile, android, rest-api, authentication
 Requires at least: 5.9
 Tested up to: 6.9
-Stable tag: 1.4.0
+Stable tag: 1.5.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -11,7 +11,7 @@ Companion plugin for the Mediamack Android app: token authentication, native sig
 
 == Description ==
 
-This plugin is optional for reading public content, but version 1.1.0 or later is required for the Mediamack app features. Version 1.2.0 adds app-verifiable social login state and a combined editorial/community review feed. Version 1.3.0 adds native-app handoffs for the site's existing passkey and Telegram sign-in flows. Version 1.4.0 adds app parity fields for editorial scoring, FAQ, verification provenance, request attribution, viewer state, review forms and community actions. When active, it adds:
+This plugin is optional for reading public content, but version 1.1.0 or later is required for the Mediamack app features. Version 1.2.0 adds app-verifiable social login state and a combined editorial/community review feed. Version 1.3.0 adds native-app handoffs for the site's existing passkey and Telegram sign-in flows. Version 1.4.0 adds app parity fields for editorial scoring, FAQ, verification provenance, request attribution, viewer state, review forms and community actions. Version 1.5.0 adds schema review categories, community leaders and signed message push relay. When active, it adds:
 
 * Bearer-token authentication accepted by core WordPress and Gistwheel REST endpoints
 * In-app registration when WordPress allows registration
@@ -23,7 +23,10 @@ This plugin is optional for reading public content, but version 1.1.0 or later i
 * Editorial verdict, At a Glance, breakdown, pros/cons, links and FAQ on review responses
 * Community score, verified-badge provenance, request attribution and viewer follow/report state
 * Authenticated review-form, viewer-state, follow and report routes for app actions
-* Combined editorial and community review feed at /wp-json/mediamack/v1/app/reviews
+* Combined editorial and community review feed at /wp-json/mediamack/v1/app/reviews, with optional schema filtering
+* Schema review categories and cards at /wp-json/mediamack/v1/config
+* Reviewer and requester leaderboards at /wp-json/mediamack/v1/app/community-leaders
+* Signed message push relay at /wp-json/mediamack/v1/push/relay
 * Remote feature flags, provider config and ad settings at /wp-json/mediamack/v1/config
 * Upload permission for token-authenticated app users so reviews can include photos
 * Expo push-token registration and push notifications on new posts
@@ -56,6 +59,12 @@ Only for messages and bridge-backed features. Install and activate the private b
 Fill the AdMob app ID and ad unit IDs in Settings > Mediamack Mobile > Quick setup > Ad spaces, then enable Send ad configuration to the app. The native app still needs the AdMob SDK and app ID in its build before real ads render.
 
 == Changelog ==
+
+= 1.5.0 =
+* Added `schemaCategories` and `schemaCards` to /wp-json/mediamack/v1/config and optional `?schema=` filtering on /wp-json/mediamack/v1/app/reviews with filtered totals and headers.
+* Added public `GET /mediamack/v1/app/community-leaders?limit=5` (maximum 12) with reviewer and requester leaderboards.
+* Added public `POST /mediamack/v1/push/relay` for signed message push forwarding and a `push` feature flag in app config.
+* All third-party lookups remain availability-guarded; no secret values are stored in or returned by the plugin.
 
 = 1.4.0 =
 * Added editorial score, verdict, At a Glance, breakdown, pros/cons, review links and FAQ to `GET /mediamack/v1/app/reviews/{id}` and compact fields to `GET /mediamack/v1/app/reviews`.
