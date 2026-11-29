@@ -149,8 +149,49 @@ final class MM_App_Parity {
 						'required'          => false,
 						'type'              => 'integer',
 						'minimum'           => 1,
-						'maximum'           => 10,
+						'maximum'           => 50,
 						'sanitize_callback' => 'absint',
+					),
+				),
+			)
+		);
+
+		register_rest_route(
+			$ns,
+			'/app/request-review',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( __CLASS__, 'request_review_route' ),
+				'permission_callback' => array( 'MM_Auth', 'is_authenticated' ),
+				'args'                => array(
+					'schema'        => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+					'title'         => array(
+						'required'          => true,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+					'note'          => array(
+						'required'          => false,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_textarea_field',
+					),
+					'reference_url' => array(
+						'required'          => false,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_text_field',
+					),
+					'email'         => array(
+						'required'          => false,
+						'type'              => 'string',
+						'sanitize_callback' => 'sanitize_email',
+					),
+					'fields'        => array(
+						'required' => false,
+						'type'     => 'object',
 					),
 				),
 			)
@@ -517,7 +558,7 @@ final class MM_App_Parity {
 		$data['approved']  = absint( self::call_class_method( 'GWR_Review_Requests', 'count_requests', array( array( 'status' => 'approved' ) ) ) );
 
 		$limit = absint( $request->get_param( 'limit' ) );
-		$limit = $limit > 0 ? max( 1, min( 10, $limit ) ) : 4;
+		$limit = $limit > 0 ? max( 1, min( 50, $limit ) ) : 10;
 		$rows  = self::call_class_method(
 			'GWR_Review_Requests',
 			'get_requests',
@@ -541,16 +582,68 @@ final class MM_App_Parity {
 			$url    = $done && function_exists( 'get_permalink' ) ? (string) get_permalink( $linked ) : '';
 
 			$data['items'][] = array(
-				'title'       => self::text( $row['title'] ?? '' ),
-				'created_at'  => (string) ( $row['created_at'] ?? '' ),
-				'updated_at'  => (string) ( $row['updated_at'] ?? '' ),
-				'status'      => $done ? 'fulfilled' : 'open',
-				'review_url'  => esc_url_raw( $url ),
-				'requestedBy' => self::requested_by_from_row( $row ),
+				'id'            => absint( $row['id'] ?? 0 ),
+				'title'         => self::text( $row['title'] ?? '' ),
+				// Schema keys are case-sensitive; never lowercase or sanitize_key().
+				'schema'        => self::text( $row['schema_key'] ?? '' ),
+				'note'          => self::text( $row['note'] ?? '' ),
+				'created_at'    => (string) ( $row['created_at'] ?? '' ),
+				'updated_at'    => (string) ( $row['updated_at'] ?? '' ),
+				'status'        => $done ? 'fulfilled' : 'open',
+				'votes'         => absint( $row['upvotes'] ?? 0 ),
+				'review_url'    => esc_url_raw( $url ),
+				'requestedBy'   => self::requested_by_from_row( $row ),
 			);
 		}
 
 		return rest_ensure_response( $data );
+	}
+
+	/**
+	 * POST /mediamack/v1/app/request-review
+	 *
+	 * Creates a pending request through Reviews Pro's public submit API. No
+	 * moderator capabilities are granted to the app user and no third-party
+	 * table is written directly by this plugin.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function request_review_route( $request ) {
+		if (
+			! class_exists( 'GWR_Review_Requests' )
+			|| ! method_exists( 'GWR_Review_Requests', 'submit' )
+			|| ! method_exists( 'GWR_Review_Requests', 'ready' )
+			|| ! self::call_class_method( 'GWR_Review_Requests', 'ready' )
+		) {
+			return self::unavailable( 'request reviews' );
+		}
+
+		$fields = $request->get_param( 'fields' );
+		$fields = is_array( $fields ) ? $fields : array();
+
+		$payload = array(
+			'schema'        => (string) $request->get_param( 'schema' ),
+			'title'         => (string) $request->get_param( 'title' ),
+			'note'          => (string) $request->get_param( 'note' ),
+			'reference_url' => (string) $request->get_param( 'reference_url' ),
+			'email'         => (string) $request->get_param( 'email' ),
+			'fields'        => $fields,
+		);
+
+		$result = self::call_class_method( 'GWR_Review_Requests', 'submit', array( $payload, true ) );
+		if ( is_wp_error( $result ) ) {
+			return self::error_response( $result );
+		}
+		$result = is_array( $result ) ? $result : array();
+
+		return rest_ensure_response(
+			array(
+				'id'      => absint( $result['id'] ?? 0 ),
+				'message' => self::text( $result['message'] ?? '' ),
+				'status'  => 'pending',
+			)
+		);
 	}
 
 	/**
@@ -1350,6 +1443,24 @@ final class MM_App_Parity {
 		}
 
 		return $out;
+	}
+
+	/**
+	 * Converts a guarded third-party WP_Error into a REST-safe error.
+	 *
+	 * @param WP_Error $error Error.
+	 * @return WP_Error
+	 */
+	private static function error_response( $error ) {
+		$data   = (array) $error->get_error_data();
+		$status = isset( $data['status'] ) ? absint( $data['status'] ) : 400;
+		$status = $status >= 400 && $status < 600 ? $status : 400;
+
+		return new WP_Error(
+			$error->get_error_code() ?: 'mm_request_failed',
+			$error->get_error_message(),
+			array( 'status' => $status )
+		);
 	}
 
 	/**

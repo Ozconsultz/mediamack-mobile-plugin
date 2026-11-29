@@ -89,27 +89,36 @@ final class MM_Config {
 	 * @return array<int,array{id:string,name:string,slug:string,count:int}>
 	 */
 	public static function schema_categories() {
-		$raw = array();
+		$raw  = array();
+		$add  = static function ( $found ) use ( &$raw ) {
+			if ( ! is_array( $found ) ) {
+				return;
+			}
+			foreach ( $found as $key => $definition ) {
+				$key = self::clean_schema_key( $key );
+				if ( '' === $key || 'none' === $key || array_key_exists( $key, $raw ) ) {
+					continue;
+				}
+				$raw[ $key ] = $definition;
+			}
+		};
 
+		// Union every public schema source. Deprecated keys are intentionally
+		// retained because old reviews must remain renderable by the app.
 		if ( function_exists( 'gwrp_get_all_schemas' ) ) {
-			$found = call_user_func( 'gwrp_get_all_schemas' );
-			if ( is_array( $found ) ) {
-				$raw = $found;
-			}
+			$add( call_user_func( 'gwrp_get_all_schemas' ) );
 		}
-
-		if ( empty( $raw ) && class_exists( 'GWR_Schema_Mapping' ) && method_exists( 'GWR_Schema_Mapping', 'schema_types' ) ) {
-			$found = call_user_func( array( 'GWR_Schema_Mapping', 'schema_types' ) );
-			if ( is_array( $found ) ) {
-				$raw = $found;
-			}
+		if ( class_exists( 'GWR_Schema_Mapping' ) && method_exists( 'GWR_Schema_Mapping', 'schema_types' ) ) {
+			$add( call_user_func( array( 'GWR_Schema_Mapping', 'schema_types' ) ) );
 		}
-
-		if ( empty( $raw ) && function_exists( 'wp_review_get_supported_schema_types' ) ) {
-			$found = call_user_func( 'wp_review_get_supported_schema_types' );
-			if ( is_array( $found ) ) {
-				$raw = $found;
-			}
+		if ( function_exists( 'wp_review_schema_types' ) ) {
+			$add( call_user_func( 'wp_review_schema_types' ) );
+		}
+		if ( function_exists( 'wp_review_get_supported_schema_types' ) ) {
+			$add( call_user_func( 'wp_review_get_supported_schema_types' ) );
+		}
+		if ( function_exists( 'wp_review_get_deprecated_schema_types' ) ) {
+			$add( call_user_func( 'wp_review_get_deprecated_schema_types' ) );
 		}
 
 		$categories = array();
@@ -123,9 +132,6 @@ final class MM_Config {
 
 			$label = $key;
 			if ( is_array( $definition ) ) {
-				if ( ! empty( $definition['deprecated'] ) ) {
-					continue;
-				}
 				$label = $definition['label'] ?? ( $definition['name'] ?? $key );
 			} elseif ( is_scalar( $definition ) ) {
 				$label = (string) $definition;
