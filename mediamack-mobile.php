@@ -3,7 +3,7 @@
  * Plugin Name:       Mediamack Mobile
  * Plugin URI:        https://github.com/Ozconsultz/mediamack-mobile
  * Description:       Token authentication, app configuration and push notifications for the Mediamack Android app.
- * Version:           1.5.3
+ * Version:           1.6.0
  * Author:            Ozconsultz
  * Author URI:        https://gistwheel.com/
  * License:           GPL-2.0-or-later
@@ -12,13 +12,14 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MEDIAMACK_MOBILE_VERSION', '1.5.3' );
+define( 'MEDIAMACK_MOBILE_VERSION', '1.6.0' );
 define( 'MEDIAMACK_MOBILE_PATH', plugin_dir_path( __FILE__ ) );
 
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-auth.php';
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-settings.php';
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-config.php';
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-push.php';
+require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-push-diagnostics.php';
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-push-relay.php';
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-updater.php';
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-otp.php';

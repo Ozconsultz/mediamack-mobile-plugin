@@ -84,16 +84,20 @@ final class MM_Push_Relay {
 		}
 
 		$to_user_id = absint( $data['toUserId'] ?? 0 );
+		$broadcast  = filter_var( $data['broadcast'] ?? false, FILTER_VALIDATE_BOOLEAN );
 		$title      = self::text_value( $data['title'] ?? '' );
 		$body       = self::text_value( $data['body'] ?? '' );
 		$raw_push   = $data['data'] ?? array();
 
-		if ( ! $to_user_id || ! is_array( $raw_push ) ) {
+		if ( ! $broadcast && $to_user_id <= 0 ) {
+			return self::error( 'mm_relay_invalid_payload', __( 'The relay payload is invalid.', 'mediamack-mobile' ), 400 );
+		}
+		if ( $broadcast && $to_user_id > 0 ) {
 			return self::error( 'mm_relay_invalid_payload', __( 'The relay payload is invalid.', 'mediamack-mobile' ), 400 );
 		}
 
 		$push_data = array();
-		foreach ( array( 'type', 'threadId', 'messageId', 'url' ) as $key ) {
+		foreach ( array( 'type', 'notificationType', 'threadId', 'messageId', 'url', 'postId', 'topicId', 'replyId', 'commentId', 'mediaId', 'event', 'objectId' ) as $key ) {
 			if ( isset( $raw_push[ $key ] ) && is_scalar( $raw_push[ $key ] ) ) {
 				$push_data[ $key ] = self::text_value( $raw_push[ $key ] );
 			}
@@ -120,7 +124,13 @@ final class MM_Push_Relay {
 			return self::error( 'mm_relay_unavailable', __( 'Push delivery is unavailable.', 'mediamack-mobile' ), 503 );
 		}
 
-		$sent = MM_Push::send( $title, $body, $push_data, $to_user_id );
+		$sent = MM_Push::send( $title, $body, $push_data, $broadcast ? 0 : $to_user_id );
+		$accepted = $sent > 0;
+		MM_Push_Diagnostics::record_relay_result( 200, $accepted ? 'expo_accepted' : 'expo_rejected', $accepted, $broadcast );
+
+		if ( ! $accepted ) {
+			return self::error( 'mm_push_relay_rejected', __( 'The push service did not accept the notification.', 'mediamack-mobile' ), 502 );
+		}
 
 		return rest_ensure_response(
 			array(

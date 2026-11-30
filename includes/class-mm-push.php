@@ -257,10 +257,17 @@ final class MM_Push {
 		}
 
 		if ( empty( $tokens ) ) {
+			MM_Push_Diagnostics::record_expo_result( 0, 0, 0, 0, 0, 'no_tokens' );
 			return 0;
 		}
 
-		$sent = 0;
+		$batch_accepted_total = 0;
+		$batch_rejected_total = 0;
+		$messages_sent         = 0;
+		$messages_rejected    = 0;
+		$invalid_removed       = 0;
+		$error_code            = '';
+
 		foreach ( array_chunk( $tokens, 100 ) as $batch ) {
 			$messages = array();
 			foreach ( $batch as $token ) {
@@ -285,15 +292,37 @@ final class MM_Push {
 				)
 			);
 
-			if ( ! is_wp_error( $response ) ) {
-				self::cleanup_invalid_tokens( $batch, $response );
-				if ( wp_remote_retrieve_response_code( $response ) < 300 ) {
-					++$sent;
+			if ( is_wp_error( $response ) ) {
+				++$batch_rejected_total;
+				$messages_rejected += count( $batch );
+				$error_code = 'expo_request_failed';
+				continue;
+			}
+
+			$cleanup = self::cleanup_invalid_tokens( $batch, $response );
+			if ( is_array( $cleanup ) ) {
+				$invalid_removed += absint( $cleanup['invalid_removed'] );
+				$batch_accepted = absint( $cleanup['accepted'] );
+				$batch_rejected = absint( $cleanup['rejected'] );
+				$error_code      = (string) ( $cleanup['error_code'] ?? '' );
+
+				if ( $batch_accepted > 0 ) {
+					++$batch_accepted_total;
+					$messages_sent += $batch_accepted;
+				} else {
+					++$batch_rejected_total;
+					$messages_rejected += $batch_rejected;
 				}
+			} else {
+				++$batch_rejected_total;
+				$messages_rejected += count( $batch );
+				$error_code = 'expo_invalid_response';
 			}
 		}
 
-		return $sent;
+		MM_Push_Diagnostics::record_expo_result( $batch_accepted_total, $batch_rejected_total, $messages_sent, $messages_rejected, $invalid_removed, $error_code );
+
+		return (int) $batch_accepted_total;
 	}
 
 	/**
@@ -301,23 +330,38 @@ final class MM_Push {
 	 *
 	 * @param array    $tokens   Tokens sent in this batch, in request order.
 	 * @param mixed    $response HTTP response from Expo.
-	 * @return void
+	 * @return array
 	 */
 	private static function cleanup_invalid_tokens( array $tokens, $response ) {
 		global $wpdb;
 
 		$body = json_decode( wp_remote_retrieve_body( $response ), true );
 		if ( ! is_array( $body ) || empty( $body['data'] ) || ! is_array( $body['data'] ) ) {
-			return;
+			return array(
+				'accepted'       => 0,
+				'rejected'       => 1,
+				'invalid_removed' => 0,
+				'error_code'     => 'expo_invalid_response',
+			);
 		}
+
+		$accepted = 0;
+		$rejected = 0;
+		$invalid_removed = 0;
+		$error_code = '';
 
 		foreach ( $body['data'] as $index => $result ) {
 			if ( ! is_array( $result ) || 'error' !== (string) ( $result['status'] ?? '' ) ) {
+				if ( is_array( $result ) ) {
+					++$accepted;
+				}
 				continue;
 			}
 
 			$details = is_array( $result['details'] ?? null ) ? $result['details'] : array();
 			if ( 'InvalidExpoToken' !== (string) ( $details['error'] ?? '' ) ) {
+				++$rejected;
+				$error_code = (string) ( $details['error'] ?? 'expo_invalid_token' );
 				continue;
 			}
 
@@ -331,6 +375,14 @@ final class MM_Push {
 				array( 'token' => $token ),
 				array( '%s' )
 			);
+			++$invalid_removed;
 		}
+
+		return array(
+			'accepted'        => $accepted,
+			'rejected'        => $rejected,
+			'invalid_removed' => $invalid_removed,
+			'error_code'      => $error_code,
+		);
 	}
 }

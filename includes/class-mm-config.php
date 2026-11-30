@@ -76,6 +76,10 @@ final class MM_Config {
 		// actually serve. Secrets are never included in this response.
 		$payload = array_merge( $payload, MM_Settings::app_config() );
 
+		$payload['diagnostics'] = array(
+			'summary' => MM_Push_Diagnostics::summary(),
+		);
+
 		return rest_ensure_response( $payload );
 	}
 
