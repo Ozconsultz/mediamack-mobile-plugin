@@ -120,6 +120,10 @@ final class MM_Admin {
 
 		$fields = array(
 			'otp_enabled',
+			'push_enabled',
+			'push_test_enabled',
+			'ai_assist_enabled',
+			'member_search_enabled',
 			'google_client_id',
 			'google_client_secret',
 			'linkedin_client_id',
@@ -136,7 +140,8 @@ final class MM_Admin {
 
 		foreach ( $fields as $field ) {
 			$value = isset( $_POST[ $field ] ) ? sanitize_text_field( wp_unslash( $_POST[ $field ] ) ) : '';
-			if ( in_array( $field, array( 'otp_enabled', 'ads_enabled' ), true ) && ! isset( $_POST[ $field ] ) ) {
+			$checkboxes = array( 'otp_enabled', 'ads_enabled', 'push_enabled', 'push_test_enabled', 'ai_assist_enabled', 'member_search_enabled' );
+			if ( in_array( $field, $checkboxes, true ) && ! isset( $_POST[ $field ] ) ) {
 				$value = '0';
 			}
 			if ( '' === $value && in_array( $field, array( 'google_client_secret', 'linkedin_client_secret' ), true ) ) {
@@ -267,6 +272,28 @@ final class MM_Admin {
 						?>
 					</tbody>
 				</table>
+
+				<h3><?php echo esc_html__( 'App features', 'mediamack-mobile' ); ?></h3>
+				<p class="description"><?php echo esc_html__( 'These flags are sent to the app. AI assist remains opt-in for each user and no provider key is stored here.', 'mediamack-mobile' ); ?></p>
+				<label>
+					<input type="checkbox" name="push_enabled" value="1" <?php checked( '0' !== MM_Settings::option( 'push_enabled' ), true ); ?> />
+					<?php echo esc_html__( 'Enable push notifications', 'mediamack-mobile' ); ?>
+				</label>
+				<br />
+				<label>
+					<input type="checkbox" name="push_test_enabled" value="1" <?php checked( '0' !== MM_Settings::option( 'push_test_enabled' ), true ); ?> />
+					<?php echo esc_html__( 'Allow the app to send a test notification to the signed-in account', 'mediamack-mobile' ); ?>
+				</label>
+				<br />
+				<label>
+					<input type="checkbox" name="member_search_enabled" value="1" <?php checked( '0' !== MM_Settings::option( 'member_search_enabled' ), true ); ?> />
+					<?php echo esc_html__( 'Enable cross-site member search (also requires Gistwheel Bridge 0.5.0+)', 'mediamack-mobile' ); ?>
+				</label>
+				<br />
+				<label>
+					<input type="checkbox" name="ai_assist_enabled" value="1" <?php checked( '0' !== MM_Settings::option( 'ai_assist_enabled' ), true ); ?> />
+					<?php echo esc_html__( 'Offer opt-in AI writing assist', 'mediamack-mobile' ); ?>
+				</label>
 
 				<h3><?php echo esc_html__( 'Ad spaces', 'mediamack-mobile' ); ?></h3>
 				<label>

@@ -3,7 +3,7 @@ Contributors: Ozconsultz
 Tags: mediamack, mobile, android, rest-api, authentication
 Requires at least: 5.9
 Tested up to: 6.9
-Stable tag: 1.5.2
+Stable tag: 1.5.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -11,7 +11,7 @@ Companion plugin for the Mediamack Android app: token authentication, native sig
 
 == Description ==
 
-This plugin is optional for reading public content, but version 1.1.0 or later is required for the Mediamack app features. Version 1.2.0 adds app-verifiable social login state and a combined editorial/community review feed. Version 1.3.0 adds native-app handoffs for the site's existing passkey and Telegram sign-in flows. Version 1.4.0 adds app parity fields for editorial scoring, FAQ, verification provenance, request attribution, viewer state, review forms and community actions. Version 1.5.0 added schema review categories, community leaders and signed message push relay. Version 1.5.1 added native review requests, richer public request transparency and the complete case-sensitive schema category list. Version 1.5.2 adds schema-specific review request fields. When active, it adds:
+This plugin is optional for reading public content, but version 1.1.0 or later is required for the Mediamack app features. Version 1.2.0 adds app-verifiable social login state and a combined editorial/community review feed. Version 1.3.0 adds native-app handoffs for the site's existing passkey and Telegram sign-in flows. Version 1.4.0 adds app parity fields for editorial scoring, FAQ, verification provenance, request attribution, viewer state, review forms and community actions. Version 1.5.0 added schema review categories, community leaders and signed message push relay. Version 1.5.1 added native review requests, richer public request transparency and the complete case-sensitive schema category list. Version 1.5.2 added schema-specific review request fields. Version 1.5.3 adds server-managed app feature flags and an account-scoped push test endpoint. When active, it adds:
 
 * Bearer-token authentication accepted by core WordPress and Gistwheel REST endpoints
 * In-app registration when WordPress allows registration
@@ -29,7 +29,7 @@ This plugin is optional for reading public content, but version 1.1.0 or later i
 * Signed message push relay at /wp-json/mediamack/v1/push/relay
 * Remote feature flags, provider config and ad settings at /wp-json/mediamack/v1/config
 * Upload permission for token-authenticated app users so reviews can include photos
-* Expo push-token registration and push notifications on new posts
+* Expo push-token registration, push notifications on new posts and an authenticated push test for the signed-in account
 
 The plugin reads from existing plugins through availability checks. It never edits WordPress core, themes, BuddyNext, Jetonomy, WPMediaVerse or Reviews Pro, and it never writes to their tables.
 
@@ -59,6 +59,11 @@ Only for messages and bridge-backed features. Install and activate the private b
 Fill the AdMob app ID and ad unit IDs in Settings > Mediamack Mobile > Quick setup > Ad spaces, then enable Send ad configuration to the app. The native app still needs the AdMob SDK and app ID in its build before real ads render.
 
 == Changelog ==
+
+= 1.5.3 =
+* Added `pushTest`, `aiAssist` and `memberSearch` flags to `/wp-json/mediamack/v1/config`, with checkboxes on Settings > Mediamack Mobile so each site can turn them off without an APK release.
+* Added authenticated `POST /mediamack/v1/push/test`. It sends one notification to the signed-in account's registered devices only and returns no tokens or user data.
+* Cross-site messaging still requires Gistwheel Bridge 0.5.0 or later; the app enables it only when both plugins advertise the capability.
 
 = 1.5.2 =
 * Added public `GET /mediamack/v1/app/review-request-fields?schema=...`, exposing the selected schema's own item-detail fields with exact case-sensitive names such as `byArtist`.

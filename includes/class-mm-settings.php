@@ -36,9 +36,12 @@ final class MM_Settings {
 				'telegram' => self::telegram_available() || '' !== $telegram_url,
 				'bridge'   => self::bridge_ready(),
 				'messages' => self::bridge_ready(),
-				'reviews'  => class_exists( 'GWR_Repository' ),
-				'articles' => true,
-				'push'     => true,
+				'reviews'      => class_exists( 'GWR_Repository' ),
+				'articles'     => true,
+				'push'         => '0' !== self::option( 'push_enabled' ),
+				'pushTest'     => '0' !== self::option( 'push_enabled' ) && '0' !== self::option( 'push_test_enabled' ),
+				'aiAssist'     => '0' !== self::option( 'ai_assist_enabled' ),
+				'memberSearch' => '0' !== self::option( 'member_search_enabled' ),
 			),
 			'auth'     => array(
 				'google'   => array(
@@ -305,6 +308,27 @@ final class MM_Settings {
 				'hint'  => $config['features']['bridge']
 					? sprintf( __( 'Shared secret detected. Bridge requests go to %s.', 'mediamack-mobile' ), self::bridge_site_url() )
 					: __( 'Set BRIDGE_SECRET in this site\'s wp-config.php. The bridge plugin must be active on the Gistwheel site.', 'mediamack-mobile' ),
+			),
+			array(
+				'label' => __( 'Push notifications', 'mediamack-mobile' ),
+				'ok'    => $config['features']['push'],
+				'hint'  => $config['features']['push']
+					? __( 'Devices can register, and the app can send a test notification to the signed-in account.', 'mediamack-mobile' )
+					: __( 'Enable push below if you want article alerts and message notifications.', 'mediamack-mobile' ),
+			),
+			array(
+				'label' => __( 'Cross-site messaging', 'mediamack-mobile' ),
+				'ok'    => $config['features']['memberSearch'] && $config['features']['bridge'],
+				'hint'  => $config['features']['memberSearch'] && $config['features']['bridge']
+					? __( 'The app will offer member search once the private bridge advertises it too.', 'mediamack-mobile' )
+					: __( 'Keep member search enabled here and update Gistwheel Bridge to 0.5.0 or later.', 'mediamack-mobile' ),
+			),
+			array(
+				'label' => __( 'AI writing assist', 'mediamack-mobile' ),
+				'ok'    => $config['features']['aiAssist'],
+				'hint'  => $config['features']['aiAssist']
+					? __( 'Available as an opt-in in the app. No provider key is stored on this site.', 'mediamack-mobile' )
+					: __( 'Enable AI assist below if app users should be able to opt in.', 'mediamack-mobile' ),
 			),
 			array(
 				'label' => __( 'Advanced reviews', 'mediamack-mobile' ),

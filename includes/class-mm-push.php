@@ -66,6 +66,16 @@ final class MM_Push {
 				'permission_callback' => array( 'MM_Auth', 'is_authenticated' ),
 			)
 		);
+
+		register_rest_route(
+			self::NS,
+			'/push/test',
+			array(
+				'methods'             => 'POST',
+				'callback'            => array( __CLASS__, 'send_test' ),
+				'permission_callback' => array( __CLASS__, 'can_test' ),
+			)
+		);
 	}
 
 	/**
@@ -118,6 +128,86 @@ final class MM_Push {
 		);
 
 		return rest_ensure_response( array( 'unregistered' => true ) );
+	}
+
+	/**
+	 * Permission callback for the account-scoped push test.
+	 *
+	 * @return true|WP_Error
+	 */
+	public static function can_test() {
+		$authenticated = MM_Auth::is_authenticated();
+		if ( is_wp_error( $authenticated ) ) {
+			return $authenticated;
+		}
+		if ( '0' === MM_Settings::option( 'push_enabled' ) || '0' === MM_Settings::option( 'push_test_enabled' ) ) {
+			return new WP_Error( 'mm_push_test_disabled', __( 'Push testing is disabled on this site.', 'mediamack-mobile' ), array( 'status' => 403 ) );
+		}
+		return true;
+	}
+
+	/**
+	 * Sends a diagnostic notification to the signed-in account only.
+	 *
+	 * The response reports only whether Expo accepted the batch. It never
+	 * returns device tokens, user identifiers or delivery receipts.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response|WP_Error
+	 */
+	public static function send_test( $request ) {
+		global $wpdb;
+
+		$user_id = absint( get_current_user_id() );
+		$key     = 'mm_push_test_' . $user_id;
+		if ( get_transient( $key ) ) {
+			return new WP_Error(
+				'mm_push_test_rate_limited',
+				__( 'Please wait a few seconds before sending another test.', 'mediamack-mobile' ),
+				array( 'status' => 429 )
+			);
+		}
+		set_transient( $key, 1, 15 );
+
+		$table = $wpdb->prefix . 'mediamack_push_tokens';
+		$count = absint(
+			$wpdb->get_var(
+				$wpdb->prepare( "SELECT COUNT(DISTINCT token) FROM {$table} WHERE user_id = %d", $user_id ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			)
+		);
+		if ( 0 === $count ) {
+			return new WP_Error(
+				'mm_push_token_missing',
+				__( 'No device is registered for this account. Reopen the app and retry push setup.', 'mediamack-mobile' ),
+				array( 'status' => 400 )
+			);
+		}
+
+		$batches = self::send(
+			__( 'Mediamack push test', 'mediamack-mobile' ),
+			__( 'Push notifications are working on this device.', 'mediamack-mobile' ),
+			array(
+				'type'             => 'test',
+				'notificationType' => 'test',
+				'url'              => '/settings',
+			),
+			$user_id
+		);
+
+		if ( 0 === $batches ) {
+			return new WP_Error(
+				'mm_push_delivery_failed',
+				__( 'The push service did not accept the test notification. Try again shortly.', 'mediamack-mobile' ),
+				array( 'status' => 502 )
+			);
+		}
+
+		return rest_ensure_response(
+			array(
+				'sent'    => true,
+				'accepted' => absint( $batches ),
+			)
+		);
 	}
 
 	/**
