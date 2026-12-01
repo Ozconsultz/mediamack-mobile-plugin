@@ -17,6 +17,7 @@ final class MM_Push {
 	public static function init() {
 		add_action( 'rest_api_init', array( __CLASS__, 'register_routes' ) );
 		add_action( 'transition_post_status', array( __CLASS__, 'on_publish' ), 10, 3 );
+		add_action( 'mm_process_push_receipts', array( __CLASS__, 'process_receipts' ), 10, 2 );
 	}
 
 	/**
@@ -177,10 +178,19 @@ final class MM_Push {
 		set_transient( $key, 1, 15 );
 
 		$table = $wpdb->prefix . 'mediamack_push_tokens';
+		$target_token = sanitize_text_field( (string) $request->get_param( 'token' ) );
 		$count = absint(
-			$wpdb->get_var(
-				$wpdb->prepare( "SELECT COUNT(DISTINCT token) FROM {$table} WHERE user_id = %d", $user_id ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
-			)
+			'' !== $target_token
+				? $wpdb->get_var(
+					$wpdb->prepare(
+						"SELECT COUNT(*) FROM {$table} WHERE user_id = %d AND token = %s",
+						$user_id,
+						$target_token
+					) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				)
+				: $wpdb->get_var(
+					$wpdb->prepare( "SELECT COUNT(DISTINCT token) FROM {$table} WHERE user_id = %d", $user_id ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+				)
 		);
 		if ( 0 === $count ) {
 			return new WP_Error(
@@ -198,7 +208,8 @@ final class MM_Push {
 				'notificationType' => 'test',
 				'url'              => '/settings',
 			),
-			$user_id
+			$user_id,
+			$target_token
 		);
 
 		if ( 0 === $batches ) {
@@ -206,24 +217,28 @@ final class MM_Push {
 			$expo_code = (string) ( $summary['lastExpo']['code'] ?? '' );
 			$message   = __( 'The push service did not accept the test notification. Try again shortly.', 'mediamack-mobile' );
 
-			if ( in_array( $expo_code, array( 'expo_devicenotregistered', 'expo_mismatchedsenderid', 'expo_invalidexpotoken' ), true ) ) {
-				$message = __( 'This device token is no longer valid, so it was removed. Reinstall the latest APK, reopen the app, then send the test again.', 'mediamack-mobile' );
+			if ( in_array( $expo_code, array( 'devicenotregistered', 'mismatchedsenderid', 'invalidexpotoken' ), true ) ) {
+				$message = __( 'This device token was rejected and removed. Refresh device registration, then send the test again.', 'mediamack-mobile' );
 			}
 
 			return new WP_Error(
 				'mm_push_delivery_failed',
 				$message,
 				array(
-					'status'   => 502,
-					'expoCode' => $expo_code,
+					'status'      => 502,
+					'expoCode'    => $expo_code,
+					'receipts'    => $summary['receipts'] ?? array(),
+					'lastReceipt' => $summary['lastReceipt'] ?? array(),
 				)
 			);
 		}
 
 		return rest_ensure_response(
 			array(
-				'sent'    => true,
-				'accepted' => absint( $batches ),
+				'sent'       => true,
+				'accepted'   => absint( $batches ),
+				'delivery'   => 'queued',
+				'message'    => __( 'Expo accepted the push request. Delivery receipts are checked asynchronously; acceptance does not confirm that the device displayed it.', 'mediamack-mobile' ),
 			)
 		);
 	}
@@ -258,9 +273,10 @@ final class MM_Push {
 	 * @param string $body    Notification body.
 	 * @param array  $data    Custom data delivered with the notification.
 	 * @param int    $user_id Optional user ID. Zero broadcasts to every device.
+	 * @param string $target_token Optional single registered token for a device-scoped test.
 	 * @return int Number of batches accepted by Expo.
 	 */
-	public static function send( $title, $body, $data = array(), $user_id = 0 ) {
+	public static function send( $title, $body, $data = array(), $user_id = 0, $target_token = '' ) {
 		global $wpdb;
 
 		$table   = $wpdb->prefix . 'mediamack_push_tokens';
@@ -277,7 +293,15 @@ final class MM_Push {
 			$wpdb->prepare( "DELETE FROM {$table} WHERE created_at < %s", $cutoff ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 		);
 
-		if ( $user_id > 0 ) {
+		if ( '' !== $target_token && $user_id > 0 ) {
+			$tokens = $wpdb->get_col(
+				$wpdb->prepare(
+					"SELECT DISTINCT token FROM {$table} WHERE user_id = %d AND token = %s",
+					$user_id,
+					$target_token
+				) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+			);
+		} elseif ( $user_id > 0 ) {
 			$tokens = $wpdb->get_col(
 				$wpdb->prepare( "SELECT DISTINCT token FROM {$table} WHERE user_id = %d LIMIT 5000", $user_id ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
 			);
@@ -296,6 +320,7 @@ final class MM_Push {
 		$messages_rejected    = 0;
 		$invalid_removed       = 0;
 		$error_code            = '';
+		$receipt_map           = array();
 
 		foreach ( array_chunk( $tokens, 100 ) as $batch ) {
 			$messages = array();
@@ -327,6 +352,13 @@ final class MM_Push {
 				$error_code = 'expo_request_failed';
 				continue;
 			}
+			$http_status = (int) wp_remote_retrieve_response_code( $response );
+			if ( $http_status < 200 || $http_status >= 300 ) {
+				++$batch_rejected_total;
+				$messages_rejected += count( $batch );
+				$error_code = $http_status > 0 ? 'expo_http_' . $http_status : 'expo_invalid_response';
+				continue;
+			}
 
 			$cleanup = self::cleanup_invalid_tokens( $batch, $response );
 			if ( is_array( $cleanup ) ) {
@@ -334,14 +366,15 @@ final class MM_Push {
 				$batch_accepted = absint( $cleanup['accepted'] );
 				$batch_rejected = absint( $cleanup['rejected'] );
 				$error_code      = (string) ( $cleanup['error_code'] ?? '' );
+				$receipt_map     = array_merge( $receipt_map, (array) ( $cleanup['receipts'] ?? array() ) );
 
 				if ( $batch_accepted > 0 ) {
 					++$batch_accepted_total;
 					$messages_sent += $batch_accepted;
 				} else {
 					++$batch_rejected_total;
-					$messages_rejected += $batch_rejected;
 				}
+				$messages_rejected += $batch_rejected;
 			} else {
 				++$batch_rejected_total;
 				$messages_rejected += count( $batch );
@@ -350,8 +383,146 @@ final class MM_Push {
 		}
 
 		MM_Push_Diagnostics::record_expo_result( $batch_accepted_total, $batch_rejected_total, $messages_sent, $messages_rejected, $invalid_removed, $error_code );
+		self::schedule_receipt_checks( $receipt_map );
 
 		return (int) $batch_accepted_total;
+	}
+
+	/**
+	 * Schedules bounded Expo receipt checks without persisting raw device tokens.
+	 *
+	 * @param array $receipt_map Expo receipt ID to SHA-256 token hash.
+	 * @return void
+	 */
+	private static function schedule_receipt_checks( array $receipt_map ) {
+		foreach ( array_chunk( $receipt_map, 100, true ) as $batch ) {
+			$scheduled = wp_schedule_single_event( time() + 60, 'mm_process_push_receipts', array( $batch, 1 ) );
+			if ( false === $scheduled || is_wp_error( $scheduled ) ) {
+				MM_Push_Diagnostics::record_receipt_result( 0, 0, 0, count( $batch ), 0, 'schedule_failed' );
+			}
+		}
+	}
+
+	/**
+	 * Checks asynchronous Expo receipts and removes permanently invalid tokens.
+	 *
+	 * @param array $receipt_map Expo receipt ID to SHA-256 token hash.
+	 * @param int   $attempt Retry count for receipts not ready or transient API failures.
+	 * @return void
+	 */
+	public static function process_receipts( $receipt_map, $attempt = 1 ) {
+		global $wpdb;
+
+		$receipt_map = self::sanitize_receipt_map( $receipt_map );
+		if ( empty( $receipt_map ) ) {
+			return;
+		}
+
+		$response = wp_remote_post(
+			'https://exp.host/--/api/v2/push/getReceipts',
+			array(
+				'timeout' => 10,
+				'headers' => array(
+					'Accept'       => 'application/json',
+					'Content-Type' => 'application/json',
+				),
+				'body'    => wp_json_encode( array( 'ids' => array_keys( $receipt_map ) ) ),
+			)
+		);
+
+		$retry_map = array();
+		if ( is_wp_error( $response ) ) {
+			MM_Push_Diagnostics::record_receipt_result( 0, 0, 0, count( $receipt_map ), 0, 'request_failed' );
+			$retry_map = $receipt_map;
+		} else {
+			$status = (int) wp_remote_retrieve_response_code( $response );
+			$body   = json_decode( wp_remote_retrieve_body( $response ), true );
+			if ( $status < 200 || $status >= 300 || ! is_array( $body ) || ! isset( $body['data'] ) || ! is_array( $body['data'] ) ) {
+				$code = $status > 0 ? 'http_' . $status : 'invalid_response';
+				MM_Push_Diagnostics::record_receipt_result( $status, 0, 0, count( $receipt_map ), 0, $code );
+				$retry_map = $receipt_map;
+			} else {
+				$handed_off = 0;
+				$rejected  = 0;
+				$pending   = 0;
+				$invalid_hashes = array();
+				$error_code = '';
+
+				foreach ( $receipt_map as $receipt_id => $token_hash ) {
+					$receipt = $body['data'][ $receipt_id ] ?? null;
+					if ( ! is_array( $receipt ) ) {
+						++$pending;
+						$retry_map[ $receipt_id ] = $token_hash;
+						continue;
+					}
+
+					if ( 'ok' === (string) ( $receipt['status'] ?? '' ) ) {
+						++$handed_off;
+						continue;
+					}
+
+					++$rejected;
+					$details = is_array( $receipt['details'] ?? null ) ? $receipt['details'] : array();
+					$code = sanitize_key( (string) ( $details['error'] ?? 'receipt_rejected' ) );
+					if ( '' === $error_code ) {
+						$error_code = $code;
+					}
+					if ( in_array( $code, array( 'devicenotregistered', 'invalidexpotoken', 'mismatchedsenderid' ), true ) ) {
+						$invalid_hashes[] = $token_hash;
+					}
+				}
+
+				$invalid_removed = self::delete_tokens_by_hash( $invalid_hashes );
+				MM_Push_Diagnostics::record_receipt_result( $status, $handed_off, $rejected, $pending, $invalid_removed, $error_code );
+			}
+		}
+
+		$attempt = max( 1, absint( $attempt ) );
+		if ( ! empty( $retry_map ) && $attempt < 3 ) {
+			wp_schedule_single_event( time() + 60 * $attempt, 'mm_process_push_receipts', array( $retry_map, $attempt + 1 ) );
+		}
+	}
+
+	/**
+	 * Validates receipt IDs and token hashes from a scheduled event.
+	 *
+	 * @param mixed $receipt_map Scheduled receipt map.
+	 * @return array
+	 */
+	private static function sanitize_receipt_map( $receipt_map ) {
+		if ( ! is_array( $receipt_map ) ) {
+			return array();
+		}
+		$valid = array();
+		foreach ( $receipt_map as $receipt_id => $token_hash ) {
+			if ( is_string( $receipt_id ) && strlen( $receipt_id ) <= 100 && is_string( $token_hash ) && preg_match( '/^[a-f0-9]{64}$/', $token_hash ) ) {
+				$valid[ $receipt_id ] = $token_hash;
+			}
+		}
+		return $valid;
+	}
+
+	/**
+	 * Removes Expo-invalid tokens by hash so the scheduled event never stores tokens.
+	 *
+	 * @param array $token_hashes SHA-256 token hashes.
+	 * @return int Number of removed registrations.
+	 */
+	private static function delete_tokens_by_hash( array $token_hashes ) {
+		global $wpdb;
+
+		$hashes = array_values( array_unique( array_filter( $token_hashes, static function ( $hash ) {
+			return is_string( $hash ) && preg_match( '/^[a-f0-9]{64}$/', $hash );
+		} ) ) );
+		if ( empty( $hashes ) ) {
+			return 0;
+		}
+
+		$table = $wpdb->prefix . 'mediamack_push_tokens';
+		$slots = implode( ', ', array_fill( 0, count( $hashes ), '%s' ) );
+		$query = $wpdb->prepare( "DELETE FROM {$table} WHERE LOWER(SHA2(token, 256)) IN ({$slots})", $hashes ); // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		$deleted = $wpdb->query( $query ); // phpcs:ignore WordPress.DB.PreparedSQL.NotPrepared
+		return false === $deleted ? 0 : absint( $deleted );
 	}
 
 	/**
@@ -365,10 +536,10 @@ final class MM_Push {
 		global $wpdb;
 
 		$body = json_decode( wp_remote_retrieve_body( $response ), true );
-		if ( ! is_array( $body ) || empty( $body['data'] ) || ! is_array( $body['data'] ) ) {
+		if ( ! is_array( $body ) || ! isset( $body['data'] ) || ! is_array( $body['data'] ) || count( $body['data'] ) !== count( $tokens ) ) {
 			return array(
 				'accepted'       => 0,
-				'rejected'       => 1,
+				'rejected'       => count( $tokens ),
 				'invalid_removed' => 0,
 				'error_code'     => 'expo_invalid_response',
 			);
@@ -378,6 +549,7 @@ final class MM_Push {
 		$rejected = 0;
 		$invalid_removed = 0;
 		$error_code = '';
+		$receipts = array();
 
 		/*
 		 * Expo reports dead devices with DeviceNotRegistered, and tokens minted
@@ -388,9 +560,28 @@ final class MM_Push {
 		$removable = array( 'InvalidExpoToken', 'DeviceNotRegistered', 'MismatchedSenderId' );
 
 		foreach ( $body['data'] as $index => $result ) {
-			if ( ! is_array( $result ) || 'error' !== (string) ( $result['status'] ?? '' ) ) {
-				if ( is_array( $result ) ) {
-					++$accepted;
+			if ( ! is_array( $result ) ) {
+				++$rejected;
+				$error_code = 'expo_invalid_ticket';
+				continue;
+			}
+
+			$status = (string) ( $result['status'] ?? '' );
+			if ( 'ok' === $status ) {
+				++$accepted;
+				$receipt_id = (string) ( $result['id'] ?? '' );
+				$token = $tokens[ $index ] ?? '';
+				if ( '' !== $receipt_id && is_string( $token ) && '' !== $token ) {
+					$receipts[ $receipt_id ] = hash( 'sha256', $token );
+				} elseif ( '' === $error_code ) {
+					$error_code = 'expo_missing_ticket_id';
+				}
+				continue;
+			}
+			if ( 'error' !== $status ) {
+				++$rejected;
+				if ( '' === $error_code ) {
+					$error_code = 'expo_invalid_ticket';
 				}
 				continue;
 			}
@@ -425,6 +616,7 @@ final class MM_Push {
 			'rejected'        => $rejected,
 			'invalid_removed' => $invalid_removed,
 			'error_code'      => $error_code,
+			'receipts'        => $receipts,
 		);
 	}
 }

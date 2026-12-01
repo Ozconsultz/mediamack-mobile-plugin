@@ -34,8 +34,19 @@ final class MM_Push_Diagnostics {
 				'rejected'           => 0,
 				'broadcastAccepted' => 0,
 			),
+			'receipts'     => array(
+				'batchesAttempted' => 0,
+				'handedOff'        => 0,
+				'rejected'         => 0,
+				'pending'          => 0,
+				'invalidTokensRemoved' => 0,
+			),
 			'pushCodes'    => array(),
 			'lastExpo'     => array(
+				'status' => 0,
+				'code'   => '',
+			),
+			'lastReceipt'  => array(
 				'status' => 0,
 				'code'   => '',
 			),
@@ -69,7 +80,7 @@ final class MM_Push_Diagnostics {
 			$defaults[ $group ] = array_slice( $defaults[ $group ], 0, self::MAX_CODES, true );
 		}
 
-		foreach ( array( 'expo', 'relay' ) as $group ) {
+		foreach ( array( 'expo', 'relay', 'receipts' ) as $group ) {
 			if ( ! isset( $stored[ $group ] ) || ! is_array( $stored[ $group ] ) ) {
 				continue;
 			}
@@ -83,6 +94,10 @@ final class MM_Push_Diagnostics {
 		if ( isset( $stored['lastExpo'] ) && is_array( $stored['lastExpo'] ) ) {
 			$defaults['lastExpo']['status'] = absint( $stored['lastExpo']['status'] ?? 0 );
 			$defaults['lastExpo']['code']   = self::clean_key( $stored['lastExpo']['code'] ?? '' );
+		}
+		if ( isset( $stored['lastReceipt'] ) && is_array( $stored['lastReceipt'] ) ) {
+			$defaults['lastReceipt']['status'] = absint( $stored['lastReceipt']['status'] ?? 0 );
+			$defaults['lastReceipt']['code']   = self::clean_key( $stored['lastReceipt']['code'] ?? '' );
 		}
 		$defaults['updatedAt'] = substr( (string) ( $stored['updatedAt'] ?? '' ), 0, 32 );
 
@@ -145,6 +160,35 @@ final class MM_Push_Diagnostics {
 	}
 
 	/**
+	 * Records Expo receipt outcomes without storing receipt IDs or device tokens.
+	 *
+	 * @param int    $status HTTP status from Expo.
+	 * @param int    $handed_off Successful handoffs to FCM/APNs.
+	 * @param int    $rejected Receipt errors.
+	 * @param int    $pending Receipts not ready yet.
+	 * @param int    $invalid_removed Invalid device tokens removed.
+	 * @param string $error_code Short Expo error code.
+	 * @return void
+	 */
+	public static function record_receipt_result( $status, $handed_off, $rejected, $pending, $invalid_removed, $error_code ) {
+		$data = self::read();
+		++$data['receipts']['batchesAttempted'];
+		$data['receipts']['handedOff'] += max( 0, absint( $handed_off ) );
+		$data['receipts']['rejected'] += max( 0, absint( $rejected ) );
+		$data['receipts']['pending'] += max( 0, absint( $pending ) );
+		$data['receipts']['invalidTokensRemoved'] += max( 0, absint( $invalid_removed ) );
+		if ( '' !== $error_code ) {
+			$key = 'expo_receipt_' . self::clean_key( $error_code );
+			$data['pushCodes'][ $key ] = absint( $data['pushCodes'][ $key ] ?? 0 ) + 1;
+		}
+		$data['lastReceipt'] = array(
+			'status' => absint( $status ),
+			'code'   => self::clean_key( $error_code ),
+		);
+		self::write( $data );
+	}
+
+	/**
 	 * Records the outcome of one signed relay POST.
 	 *
 	 * @param int    $status HTTP status.
@@ -181,6 +225,7 @@ final class MM_Push_Diagnostics {
 		return array(
 			'events' => $data['events'],
 			'expo'   => $data['expo'],
+			'receipts' => $data['receipts'],
 			'relay'  => array(
 				'attempts'           => $data['relay']['attempts'],
 				'accepted'           => $data['relay']['accepted'],
@@ -188,6 +233,7 @@ final class MM_Push_Diagnostics {
 				'broadcastAccepted' => $data['relay']['broadcastAccepted'],
 			),
 			'lastExpo' => $data['lastExpo'],
+			'lastReceipt' => $data['lastReceipt'],
 		);
 	}
 
