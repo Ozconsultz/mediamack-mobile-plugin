@@ -94,7 +94,7 @@ final class MM_Push {
 			return new WP_Error( 'mm_invalid_token', __( 'Invalid push token.', 'mediamack-mobile' ), array( 'status' => 400 ) );
 		}
 
-		$wpdb->replace(
+		$registered = $wpdb->replace(
 			$wpdb->prefix . 'mediamack_push_tokens',
 			array(
 				'user_id'    => get_current_user_id(),
@@ -104,6 +104,13 @@ final class MM_Push {
 			),
 			array( '%d', '%s', '%s', '%s' )
 		);
+		if ( false === $registered ) {
+			return new WP_Error(
+				'mm_push_registration_failed',
+				__( 'The device could not be registered for push notifications. Please retry.', 'mediamack-mobile' ),
+				array( 'status' => 500 )
+			);
+		}
 
 		return rest_ensure_response( array( 'registered' => true ) );
 	}
