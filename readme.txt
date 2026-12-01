@@ -3,7 +3,7 @@ Contributors: Ozconsultz
 Tags: mediamack, mobile, android, rest-api, authentication
 Requires at least: 5.9
 Tested up to: 6.9
-Stable tag: 1.7.2
+Stable tag: 1.7.3
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -63,6 +63,9 @@ Fill the AdMob app ID and ad unit IDs in Settings > Mediamack Mobile > Quick set
 = 1.7.2 =
 * Push tests target the authenticated device token and asynchronously check Expo delivery receipts.
 * Aggregate diagnostics report receipt outcomes and safe error codes without storing raw tokens.
+
+= 1.7.3 =
+* Schedules Expo receipt checks after the recommended 15-minute availability window and retries pending receipts with longer delays.
 
 = 1.7.1 =
 * Push-token registration now reports a database write failure instead of falsely confirming registration.

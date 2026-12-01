@@ -10,6 +10,7 @@ defined( 'ABSPATH' ) || exit;
 final class MM_Push {
 
 	const NS = 'mediamack/v1';
+	const RECEIPT_DELAY = 900;
 
 	/**
 	 * Registers hooks.
@@ -396,7 +397,7 @@ final class MM_Push {
 	 */
 	private static function schedule_receipt_checks( array $receipt_map ) {
 		foreach ( array_chunk( $receipt_map, 100, true ) as $batch ) {
-			$scheduled = wp_schedule_single_event( time() + 60, 'mm_process_push_receipts', array( $batch, 1 ) );
+			$scheduled = wp_schedule_single_event( time() + self::RECEIPT_DELAY, 'mm_process_push_receipts', array( $batch, 1 ) );
 			if ( false === $scheduled || is_wp_error( $scheduled ) ) {
 				MM_Push_Diagnostics::record_receipt_result( 0, 0, 0, count( $batch ), 0, 'schedule_failed' );
 			}
@@ -479,7 +480,7 @@ final class MM_Push {
 
 		$attempt = max( 1, absint( $attempt ) );
 		if ( ! empty( $retry_map ) && $attempt < 3 ) {
-			wp_schedule_single_event( time() + 60 * $attempt, 'mm_process_push_receipts', array( $retry_map, $attempt + 1 ) );
+			wp_schedule_single_event( time() + self::RECEIPT_DELAY * $attempt, 'mm_process_push_receipts', array( $retry_map, $attempt + 1 ) );
 		}
 	}
 
