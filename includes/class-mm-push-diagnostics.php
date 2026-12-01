@@ -222,10 +222,18 @@ final class MM_Push_Diagnostics {
 	 */
 	public static function summary() {
 		$data = self::read();
+		$next_receipt_check = function_exists( 'wp_next_scheduled' )
+			? wp_next_scheduled( 'mm_process_push_receipts' )
+			: false;
 		return array(
+			'pluginVersion' => defined( 'MEDIAMACK_MOBILE_VERSION' ) ? MEDIAMACK_MOBILE_VERSION : '',
 			'events' => $data['events'],
 			'expo'   => $data['expo'],
 			'receipts' => $data['receipts'],
+			'receiptChecks' => array(
+				'wpCronDisabled' => defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON,
+				'nextScheduledAt' => $next_receipt_check ? gmdate( 'c', $next_receipt_check ) : '',
+			),
 			'relay'  => array(
 				'attempts'           => $data['relay']['attempts'],
 				'accepted'           => $data['relay']['accepted'],
