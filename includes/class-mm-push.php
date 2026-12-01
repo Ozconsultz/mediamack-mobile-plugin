@@ -195,10 +195,21 @@ final class MM_Push {
 		);
 
 		if ( 0 === $batches ) {
+			$summary   = class_exists( 'MM_Push_Diagnostics' ) ? MM_Push_Diagnostics::summary() : array();
+			$expo_code = (string) ( $summary['lastExpo']['code'] ?? '' );
+			$message   = __( 'The push service did not accept the test notification. Try again shortly.', 'mediamack-mobile' );
+
+			if ( in_array( $expo_code, array( 'expo_devicenotregistered', 'expo_mismatchedsenderid', 'expo_invalidexpotoken' ), true ) ) {
+				$message = __( 'This device token is no longer valid, so it was removed. Reinstall the latest APK, reopen the app, then send the test again.', 'mediamack-mobile' );
+			}
+
 			return new WP_Error(
 				'mm_push_delivery_failed',
-				__( 'The push service did not accept the test notification. Try again shortly.', 'mediamack-mobile' ),
-				array( 'status' => 502 )
+				$message,
+				array(
+					'status'   => 502,
+					'expoCode' => $expo_code,
+				)
 			);
 		}
 
@@ -247,6 +258,17 @@ final class MM_Push {
 
 		$table   = $wpdb->prefix . 'mediamack_push_tokens';
 		$user_id = absint( $user_id );
+
+		/*
+		 * Active installs re-register every time the app returns to the
+		 * foreground, which refreshes `created_at`. Dropping rows that have not
+		 * been refreshed in 90 days keeps uninstalled devices from failing
+		 * every batch with DeviceNotRegistered.
+		 */
+		$cutoff = gmdate( 'Y-m-d H:i:s', time() - ( 90 * DAY_IN_SECONDS ) );
+		$wpdb->query(
+			$wpdb->prepare( "DELETE FROM {$table} WHERE created_at < %s", $cutoff ) // phpcs:ignore WordPress.DB.PreparedSQL.InterpolatedNotPrepared
+		);
 
 		if ( $user_id > 0 ) {
 			$tokens = $wpdb->get_col(
@@ -350,6 +372,14 @@ final class MM_Push {
 		$invalid_removed = 0;
 		$error_code = '';
 
+		/*
+		 * Expo reports dead devices with DeviceNotRegistered, and tokens minted
+		 * for another Firebase sender with MismatchedSenderId. Both are
+		 * permanent for that token, so they must be removed or every future
+		 * batch keeps failing.
+		 */
+		$removable = array( 'InvalidExpoToken', 'DeviceNotRegistered', 'MismatchedSenderId' );
+
 		foreach ( $body['data'] as $index => $result ) {
 			if ( ! is_array( $result ) || 'error' !== (string) ( $result['status'] ?? '' ) ) {
 				if ( is_array( $result ) ) {
@@ -359,9 +389,12 @@ final class MM_Push {
 			}
 
 			$details = is_array( $result['details'] ?? null ) ? $result['details'] : array();
-			if ( 'InvalidExpoToken' !== (string) ( $details['error'] ?? '' ) ) {
+			$code    = (string) ( $details['error'] ?? '' );
+			if ( '' === $error_code && '' !== $code ) {
+				$error_code = $code;
+			}
+			if ( ! in_array( $code, $removable, true ) ) {
 				++$rejected;
-				$error_code = (string) ( $details['error'] ?? 'expo_invalid_token' );
 				continue;
 			}
 
@@ -369,6 +402,8 @@ final class MM_Push {
 			if ( ! is_string( $token ) || '' === $token ) {
 				continue;
 			}
+
+			++$rejected;
 
 			$wpdb->delete(
 				$wpdb->prefix . 'mediamack_push_tokens',

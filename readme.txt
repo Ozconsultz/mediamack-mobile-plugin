@@ -3,7 +3,7 @@ Contributors: Ozconsultz
 Tags: mediamack, mobile, android, rest-api, authentication
 Requires at least: 5.9
 Tested up to: 6.9
-Stable tag: 1.6.0
+Stable tag: 1.7.0
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -11,7 +11,7 @@ Companion plugin for the Mediamack Android app: token authentication, native sig
 
 == Description ==
 
-This plugin is optional for reading public content, but version 1.1.0 or later is required for the Mediamack app features. Version 1.2.0 adds app-verifiable social login state and a combined editorial/community review feed. Version 1.3.0 adds native-app handoffs for the site's existing passkey and Telegram sign-in flows. Version 1.4.0 adds app parity fields for editorial scoring, FAQ, verification provenance, request attribution, viewer state, review forms and community actions. Version 1.5.0 added schema review categories, community leaders and signed message push relay. Version 1.5.1 added native review requests, richer public request transparency and the complete case-sensitive schema category list. Version 1.5.2 added schema-specific review request fields. Version 1.5.3 adds server-managed app feature flags and an account-scoped push test endpoint. Version **1.6.0** adds aggregate push diagnostics and signed broadcast relay support for community activity. When active, it adds:
+This plugin is optional for reading public content, but version 1.1.0 or later is required for the Mediamack app features. Version 1.2.0 adds app-verifiable social login state and a combined editorial/community review feed. Version 1.3.0 adds native-app handoffs for the site's existing passkey and Telegram sign-in flows. Version 1.4.0 adds app parity fields for editorial scoring, FAQ, verification provenance, request attribution, viewer state, review forms and community actions. Version 1.5.0 added schema review categories, community leaders and signed message push relay. Version 1.5.1 added native review requests, richer public request transparency and the complete case-sensitive schema category list. Version 1.5.2 added schema-specific review request fields. Version 1.5.3 adds server-managed app feature flags and an account-scoped push test endpoint. Version **1.6.0** adds aggregate push diagnostics and signed broadcast relay support for community activity. Version **1.7.0** adds the public homepage community activity feed. When active, it adds:
 
 * Bearer-token authentication accepted by core WordPress and Gistwheel REST endpoints
 * In-app registration when WordPress allows registration
@@ -59,6 +59,13 @@ Only for messages and bridge-backed features. Install and activate the private b
 Fill the AdMob app ID and ad unit IDs in Settings > Mediamack Mobile > Quick setup > Ad spaces, then enable Send ad configuration to the app. The native app still needs the AdMob SDK and app ID in its build before real ads render.
 
 == Changelog ==
+
+= 1.7.0 =
+* Added public `GET /mediamack/v1/app/community-activity`, which mirrors the homepage activity feed from Reviews Pro's public community hub API (reviews, review requests, new members and comments).
+* Activity rows expose only the public actor name, public profile URL, action, title, public link, CTA and timestamp. No email or private profile field is read or returned.
+* Returns `available: false` on sites without the Reviews Pro community hub, so older installs degrade gracefully.
+* Push delivery now removes tokens Expo reports as `DeviceNotRegistered`, `MismatchedSenderId` or `InvalidExpoToken`, and prunes tokens not refreshed by app use in 90 days. This stops old installs from failing every batch.
+* A rejected push test now explains when the device token was invalid, and the admin diagnostics record the Expo error code.
 
 = 1.6.0 =
 * Added aggregate, non-sensitive push diagnostics to `/wp-json/mediamack/v1/config` and relay/Expo outcome counters for admin troubleshooting.

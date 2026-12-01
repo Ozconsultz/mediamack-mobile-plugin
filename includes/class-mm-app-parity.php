@@ -232,6 +232,25 @@ final class MM_App_Parity {
 				),
 			)
 		);
+
+		register_rest_route(
+			$ns,
+			'/app/community-activity',
+			array(
+				'methods'             => 'GET',
+				'callback'            => array( __CLASS__, 'community_activity_route' ),
+				'permission_callback' => '__return_true',
+				'args'                => array(
+					'limit' => array(
+						'required'          => false,
+						'type'              => 'integer',
+						'minimum'           => 1,
+						'maximum'           => 20,
+						'sanitize_callback' => 'absint',
+					),
+				),
+			)
+		);
 	}
 
 	/**
@@ -747,6 +766,90 @@ final class MM_App_Parity {
 		$limit = $limit > 0 ? max( 1, min( 12, $limit ) ) : 5;
 
 		return rest_ensure_response( self::community_leaders( $limit ) );
+	}
+
+	/**
+	 * GET /mediamack/v1/app/community-activity
+	 *
+	 * Mirrors the public homepage activity feed (reviews, requests, new members
+	 * and comments) using Reviews Pro's public community hub API. No email or
+	 * private profile field is read or returned.
+	 *
+	 * @param WP_REST_Request $request Request.
+	 * @return WP_REST_Response
+	 */
+	public static function community_activity_route( $request ) {
+		$limit = absint( $request->get_param( 'limit' ) );
+		$limit = $limit > 0 ? max( 1, min( 20, $limit ) ) : 7;
+
+		$data = array(
+			'available' => false,
+			'items'     => array(),
+		);
+
+		if ( ! class_exists( 'GWR_Community_Hub' ) || ! method_exists( 'GWR_Community_Hub', 'activity' ) ) {
+			return rest_ensure_response( $data );
+		}
+
+		$rows = self::call_class_method(
+			'GWR_Community_Hub',
+			'activity',
+			array(
+				array(
+					'per_page' => $limit,
+				),
+			)
+		);
+		if ( ! is_array( $rows ) ) {
+			return rest_ensure_response( $data );
+		}
+
+		$data['available'] = true;
+		$seen              = array();
+		foreach ( $rows as $row ) {
+			if ( ! is_array( $row ) ) {
+				continue;
+			}
+
+			$type = sanitize_key( (string) ( $row['type'] ?? 'comment' ) );
+			if ( ! in_array( $type, array( 'review', 'request', 'registration', 'comment' ), true ) ) {
+				$type = 'comment';
+			}
+
+			$actor_name = self::text( $row['actor_name'] ?? '' );
+			$title      = self::text( $row['title'] ?? '' );
+			$action     = self::text( $row['action'] ?? '' );
+			if ( '' === $actor_name || '' === $action ) {
+				continue;
+			}
+
+			$url       = esc_url_raw( (string) ( $row['url'] ?? '' ) );
+			$actor_url = esc_url_raw( (string) ( $row['actor_url'] ?? '' ) );
+			$timestamp = absint( $row['timestamp'] ?? 0 );
+			$key       = $type . '|' . absint( $row['actor_id'] ?? 0 ) . '|' . $title . '|' . $timestamp;
+			if ( isset( $seen[ $key ] ) ) {
+				continue;
+			}
+			$seen[ $key ] = true;
+
+			$data['items'][] = array(
+				'id'         => md5( $key ),
+				'type'       => $type,
+				'actor'      => array(
+					'id'   => absint( $row['actor_id'] ?? 0 ),
+					'name' => $actor_name,
+					'url'  => $actor_url,
+				),
+				'action'     => $action,
+				'title'      => $title,
+				'url'        => $url,
+				'cta'        => self::text( $row['cta'] ?? '' ),
+				'created_at' => $timestamp ? gmdate( 'c', $timestamp ) : '',
+				'timestamp'  => $timestamp,
+			);
+		}
+
+		return rest_ensure_response( $data );
 	}
 
 	/**
