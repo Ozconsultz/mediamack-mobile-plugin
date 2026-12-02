@@ -230,9 +230,17 @@ final class MM_Push_Diagnostics {
 	 */
 	public static function summary() {
 		$data = self::read();
-		$next_receipt_check = function_exists( 'wp_next_scheduled' )
-			? wp_next_scheduled( 'mm_process_push_receipts' )
-			: false;
+		$next_receipt_check = false;
+		if ( function_exists( '_get_cron_array' ) ) {
+			$cron = _get_cron_array();
+			if ( is_array( $cron ) ) {
+				foreach ( $cron as $timestamp => $hooks ) {
+					if ( isset( $hooks['mm_process_push_receipts'] ) && ( false === $next_receipt_check || (int) $timestamp < $next_receipt_check ) ) {
+						$next_receipt_check = (int) $timestamp;
+					}
+				}
+			}
+		}
 		return array(
 			'pluginVersion' => defined( 'MEDIAMACK_MOBILE_VERSION' ) ? MEDIAMACK_MOBILE_VERSION : '',
 			'events' => $data['events'],

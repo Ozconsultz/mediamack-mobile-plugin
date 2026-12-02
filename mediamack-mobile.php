@@ -3,7 +3,7 @@
  * Plugin Name:       Mediamack Mobile
  * Plugin URI:        https://github.com/Ozconsultz/mediamack-mobile
  * Description:       Token authentication, app configuration and push notifications for the Mediamack Android app.
- * Version:           1.7.5
+ * Version:           1.7.6
  * Author:            Ozconsultz
  * Author URI:        https://gistwheel.com/
  * License:           GPL-2.0-or-later
@@ -12,7 +12,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MEDIAMACK_MOBILE_VERSION', '1.7.5' );
+define( 'MEDIAMACK_MOBILE_VERSION', '1.7.6' );
 define( 'MEDIAMACK_MOBILE_PATH', plugin_dir_path( __FILE__ ) );
 
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-auth.php';
@@ -28,6 +28,7 @@ require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-handoff.php';
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-bridge-sso.php';
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-app-parity.php';
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-app-data.php';
+require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-app-notifications.php';
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-admin.php';
 
 register_activation_hook( __FILE__, array( 'MM_Mobile_Installer', 'activate' ) );
@@ -60,5 +61,6 @@ MM_Social::init();
 MM_Handoff::init();
 MM_Bridge_SSO::init();
 MM_App_Data::init();
+MM_App_Notifications::init();
 MM_Updater::init();
 MM_Admin::init();

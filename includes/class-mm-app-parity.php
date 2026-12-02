@@ -493,6 +493,9 @@ final class MM_App_Parity {
 			return $result;
 		}
 		$result = is_array( $result ) ? $result : array();
+		if ( 'member' === $type && ! empty( $result['following'] ) && class_exists( 'MM_Push' ) ) {
+			MM_Push::notify_member_followed( absint( $id ), $user_id );
+		}
 
 		return rest_ensure_response(
 			array(

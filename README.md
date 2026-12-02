@@ -1,10 +1,10 @@
 # Mediamack Mobile — WordPress companion plugin
 
-Public companion plugin for the public [Mediamack Android app](https://github.com/Ozconsultz/mediamack-mobile). The app works with core WordPress REST APIs without it, but the companion plugin is required for native full review details, email OTP, server-managed social login, bridge-token upgrade and server-driven configuration. Version **1.2.0** is required for app-verifiable social login and the combined review feed because it reuses the site's already-registered OAuth callback URL. Version **1.5.3** adds server-managed app feature flags and an account-scoped push test endpoint. Version **1.6.0** adds aggregate push diagnostics and signed broadcast relay support for community activity. Version **1.7.0** adds the public homepage community activity feed (`/mediamack/v1/app/community-activity`). Version **1.7.1** makes push-token registration fail explicitly when the database write fails. Version **1.7.2** targets push tests at the current device and checks Expo delivery receipts asynchronously, recording credential/device errors without storing raw tokens. Version **1.7.3** schedules receipt checks after Expo's recommended 15-minute availability window. Version **1.7.4** exposes the installed version, WP-Cron setting and next scheduled receipt check in app diagnostics. Version **1.7.5** reports Expo ticket IDs, receipt scheduling failures and the safe Expo rejection reason returned to the bridge. Version **1.5.2** added schema-specific review request fields. Version **1.5.1** added native review requests, richer public request transparency and the complete case-sensitive schema category list. Version **1.5.0** added schema review categories, community leaders and signed message push relay.
+Public companion plugin for the public [Mediamack Android app](https://github.com/Ozconsultz/mediamack-mobile). The app works with core WordPress REST APIs without it, but the companion plugin is required for native full review details, email OTP, server-managed social login, bridge-token upgrade and server-driven configuration. Version **1.2.0** is required for app-verifiable social login and the combined review feed because it reuses the site's already-registered OAuth callback URL. Version **1.5.3** adds server-managed app feature flags and an account-scoped push test endpoint. Version **1.6.0** adds aggregate push diagnostics and signed broadcast relay support for community activity. Version **1.7.0** adds the public homepage community activity feed (`/mediamack/v1/app/community-activity`). Version **1.7.1** makes push-token registration fail explicitly when the database write fails. Version **1.7.2** targets push tests at the current device and checks Expo delivery receipts asynchronously, recording credential/device errors without storing raw tokens. Version **1.7.3** schedules receipt checks after Expo's recommended 15-minute availability window. Version **1.7.4** exposes the installed version, WP-Cron setting and next scheduled receipt check in app diagnostics. Version **1.7.5** reports Expo ticket IDs, receipt scheduling failures and the safe Expo rejection reason returned to the bridge. Version **1.7.6** routes Reviews Pro review, request, helpful-vote, fulfillment, discussion and mention events to the directly involved users, and reports event counters without exposing user data.
 
 ## Install
 
-1. Download `mediamack-mobile-plugin-1.7.5.zip` from this repository's public **Releases** page.
+1. Download `mediamack-mobile-plugin-1.7.6.zip` from this repository's public **Releases** page.
 2. In WordPress, go to **Plugins → Add New → Upload Plugin** and upload that ZIP.
 3. Activate **Mediamack Mobile**.
 4. Open **Settings → Mediamack Mobile → Quick setup** and follow the Ready / Action needed table.
@@ -14,9 +14,16 @@ Activation creates `wp_mediamack_tokens` and `wp_mediamack_push_tokens`. The app
 
 When `DISABLE_WP_CRON` is enabled, configure the hosting provider's system cron to request `https://mediamack.gistwheel.com/wp-cron.php?doing_wp_cron` every five minutes so Expo receipt checks run.
 
+## 1.7.6 changelog
+
+- Routes Reviews Pro review, request, helpful-vote, fulfillment, approved discussion and explicit mention events to the involved users and moderators. Authenticated `GET /mediamack/v1/app/notifications` merges the Reviews Pro inbox with app-only activity, and `POST /mediamack/v1/app/notifications/read` marks selected items read.
+- Sends a targeted follower alert when a Mediamack member is followed through either the app route or the theme's existing community-follow helper.
+- Reports aggregate source-event counters and finds scheduled Expo receipt checks even when they were scheduled with arguments.
+
 ## 1.7.5 changelog
 
 - Push totals report accepted Expo tickets with receipt IDs, tickets missing IDs, attempted receipt schedules and schedule failures.
+- Reviews Pro review decisions, helpful votes, request decisions/upvotes/fulfillment, and approved item discussions send targeted pushes to the reviewer, requester, moderator, commenter, reply author or explicitly mentioned member as appropriate.
 - Signed relay errors include only a sanitized Expo delivery code, so bridge diagnostics can distinguish missing account tokens from ticket rejections.
 
 ## 1.7.4 changelog
@@ -174,10 +181,10 @@ The first install of the updater version is manual because the updater has to ex
 ## Build an installable ZIP locally
 
 ```powershell
-powershell -File scripts/build-zip.ps1 -Version 1.7.4
+powershell -File scripts/build-zip.ps1 -Version 1.7.6
 ```
 
-The generated ZIP is written to `dist/mediamack-mobile-plugin-1.7.4.zip` with this required structure:
+The generated ZIP is written to `dist/mediamack-mobile-plugin-1.7.6.zip` with this required structure:
 
 ```text
 mediamack-mobile/mediamack-mobile.php
@@ -191,7 +198,7 @@ WordPress rejects ZIPs with an extra outer folder such as `wordpress-plugin/medi
 Push a tag:
 
 ```bash
-git tag v1.7.4 && git push origin v1.7.4
+git tag v1.7.6 && git push origin v1.7.6
 ```
 
 The `Release plugin` workflow builds the installable ZIP and attaches it to the public GitHub release.
