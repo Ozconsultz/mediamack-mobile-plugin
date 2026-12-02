@@ -3,7 +3,7 @@ Contributors: Ozconsultz
 Tags: mediamack, mobile, android, rest-api, authentication
 Requires at least: 5.9
 Tested up to: 6.9
-Stable tag: 1.7.7
+Stable tag: 1.7.8
 License: GPLv2 or later
 License URI: https://www.gnu.org/licenses/gpl-2.0.html
 
@@ -59,6 +59,10 @@ Only for messages and bridge-backed features. Install and activate the private b
 Fill the AdMob app ID and ad unit IDs in Settings > Mediamack Mobile > Quick setup > Ad spaces, then enable Send ad configuration to the app. The native app still needs the AdMob SDK and app ID in its build before real ads render.
 
 == Changelog ==
+
+= 1.7.8 =
+* Add a secret-protected REST cron runner for hosts that rewrite direct wp-cron.php requests.
+* Run due events directly under the WordPress cron lock and return the run count and latest push receipt diagnostic.
 
 = 1.7.7 =
 * Preserve redacted FCM receipt messages and safe provider details to diagnose DeveloperError.

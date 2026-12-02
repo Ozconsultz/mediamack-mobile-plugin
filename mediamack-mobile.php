@@ -3,7 +3,7 @@
  * Plugin Name:       Mediamack Mobile
  * Plugin URI:        https://github.com/Ozconsultz/mediamack-mobile
  * Description:       Token authentication, app configuration and push notifications for the Mediamack Android app.
- * Version:           1.7.7
+ * Version:           1.7.8
  * Author:            Ozconsultz
  * Author URI:        https://gistwheel.com/
  * License:           GPL-2.0-or-later
@@ -12,7 +12,7 @@
 
 defined( 'ABSPATH' ) || exit;
 
-define( 'MEDIAMACK_MOBILE_VERSION', '1.7.7' );
+define( 'MEDIAMACK_MOBILE_VERSION', '1.7.8' );
 define( 'MEDIAMACK_MOBILE_PATH', plugin_dir_path( __FILE__ ) );
 
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-auth.php';
@@ -20,6 +20,7 @@ require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-settings.php';
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-config.php';
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-push.php';
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-push-diagnostics.php';
+require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-cron-runner.php';
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-push-relay.php';
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-updater.php';
 require_once MEDIAMACK_MOBILE_PATH . 'includes/class-mm-otp.php';
@@ -55,6 +56,7 @@ final class MM_Mobile_Installer {
 MM_Auth::init();
 MM_Config::init();
 MM_Push::init();
+MM_Cron_Runner::init();
 MM_Push_Relay::init();
 MM_OTP::init();
 MM_Social::init();

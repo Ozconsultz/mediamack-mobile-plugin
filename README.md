@@ -1,10 +1,10 @@
 # Mediamack Mobile — WordPress companion plugin
 
-Public companion plugin for the public [Mediamack Android app](https://github.com/Ozconsultz/mediamack-mobile). The app works with core WordPress REST APIs without it, but the companion plugin is required for native full review details, email OTP, server-managed social login, bridge-token upgrade and server-driven configuration. Version **1.2.0** is required for app-verifiable social login and the combined review feed because it reuses the site's already-registered OAuth callback URL. Version **1.5.3** adds server-managed app feature flags and an account-scoped push test endpoint. Version **1.6.0** adds aggregate push diagnostics and signed broadcast relay support for community activity. Version **1.7.0** adds the public homepage community activity feed (`/mediamack/v1/app/community-activity`). Version **1.7.1** makes push-token registration fail explicitly when the database write fails. Version **1.7.2** targets push tests at the current device and checks Expo delivery receipts asynchronously, recording credential/device errors without storing raw tokens. Version **1.7.3** schedules receipt checks after Expo's recommended 15-minute availability window. Version **1.7.4** exposes the installed version, WP-Cron setting and next scheduled receipt check in app diagnostics. Version **1.7.5** reports Expo ticket IDs, receipt scheduling failures and the safe Expo rejection reason returned to the bridge. Version **1.7.6** routes Reviews Pro review, request, helpful-vote, fulfillment, discussion and mention events to the directly involved users, and reports event counters without exposing user data. Version **1.7.7** captures redacted FCM receipt messages/details and flags overdue receipt cron events.
+Public companion plugin for the public [Mediamack Android app](https://github.com/Ozconsultz/mediamack-mobile). The app works with core WordPress REST APIs without it, but the companion plugin is required for native full review details, email OTP, server-managed social login, bridge-token upgrade and server-driven configuration. Version **1.2.0** is required for app-verifiable social login and the combined review feed because it reuses the site's already-registered OAuth callback URL. Version **1.5.3** adds server-managed app feature flags and an account-scoped push test endpoint. Version **1.6.0** adds aggregate push diagnostics and signed broadcast relay support for community activity. Version **1.7.0** adds the public homepage community activity feed (`/mediamack/v1/app/community-activity`). Version **1.7.1** makes push-token registration fail explicitly when the database write fails. Version **1.7.2** targets push tests at the current device and checks Expo delivery receipts asynchronously, recording credential/device errors without storing raw tokens. Version **1.7.3** schedules receipt checks after Expo's recommended 15-minute availability window. Version **1.7.4** exposes the installed version, WP-Cron setting and next scheduled receipt check in app diagnostics. Version **1.7.5** reports Expo ticket IDs, receipt scheduling failures and the safe Expo rejection reason returned to the bridge. Version **1.7.6** routes Reviews Pro review, request, helpful-vote, fulfillment, discussion and mention events to the directly involved users, and reports event counters without exposing user data. Version **1.7.7** captures redacted FCM receipt messages/details and flags overdue receipt cron events. Version **1.7.8** adds a secret-protected REST cron dispatcher for hosts that redirect direct PHP requests.
 
 ## Install
 
-1. Download `mediamack-mobile-plugin-1.7.7.zip` from this repository's public **Releases** page.
+1. Download `mediamack-mobile-plugin-1.7.8.zip` from this repository's public **Releases** page.
 2. In WordPress, go to **Plugins → Add New → Upload Plugin** and upload that ZIP.
 3. Activate **Mediamack Mobile**.
 4. Open **Settings → Mediamack Mobile → Quick setup** and follow the Ready / Action needed table.
@@ -12,7 +12,18 @@ Public companion plugin for the public [Mediamack Android app](https://github.co
 
 Activation creates `wp_mediamack_tokens` and `wp_mediamack_push_tokens`. The app detects the plugin from the public `/wp-json/` index and reads `/mediamack/v1/config` on next launch — no APK rebuild is needed for server-side changes.
 
-When `DISABLE_WP_CRON` is enabled, configure the hosting provider's system cron to request `https://mediamack.gistwheel.com/wp-cron.php?doing_wp_cron` every five minutes so Expo receipt checks run.
+When `DISABLE_WP_CRON` is enabled and the host redirects direct PHP requests, define a secret of at least 32 characters in `wp-config.php`:
+
+```php
+define( 'MEDIAMACK_CRON_SECRET', 'replace-with-a-random-secret-of-at-least-32-characters' );
+```
+
+Generate a secret with `openssl rand -hex 32`. Then configure the hosting provider's cron to request `https://mediamack.gistwheel.com/wp-json/mediamack/v1/cron/run?key=YOUR_SECRET` every five minutes. The endpoint runs up to 50 due WordPress events directly and returns `ran` and `lastReceipt`; a request header named `X-MM-Cron-Key` can be used instead of the query string when supported to avoid putting the secret in URL logs. Keep the secret private and rotate it by changing the wp-config.php value.
+
+## 1.7.8 changelog
+
+- Add authenticated `GET` and `POST /mediamack/v1/cron/run` to dispatch due WordPress events directly when requests to `wp-cron.php` are rewritten by the host.
+- Protect the dispatcher with `MEDIAMACK_CRON_SECRET`, use WordPress's cron lock, cap each run at 50 events, and return receipt diagnostics.
 
 ## 1.7.7 changelog
 
@@ -186,10 +197,10 @@ The first install of the updater version is manual because the updater has to ex
 ## Build an installable ZIP locally
 
 ```powershell
-powershell -File scripts/build-zip.ps1 -Version 1.7.7
+powershell -File scripts/build-zip.ps1 -Version 1.7.8
 ```
 
-The generated ZIP is written to `dist/mediamack-mobile-plugin-1.7.7.zip` with this required structure:
+The generated ZIP is written to `dist/mediamack-mobile-plugin-1.7.8.zip` with this required structure:
 
 ```text
 mediamack-mobile/mediamack-mobile.php
@@ -203,7 +214,7 @@ WordPress rejects ZIPs with an extra outer folder such as `wordpress-plugin/medi
 Push a tag:
 
 ```bash
-git tag v1.7.7 && git push origin v1.7.7
+git tag v1.7.8 && git push origin v1.7.8
 ```
 
 The `Release plugin` workflow builds the installable ZIP and attaches it to the public GitHub release.
