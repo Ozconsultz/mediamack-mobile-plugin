@@ -51,8 +51,11 @@ final class MM_Push_Diagnostics {
 				'code'   => '',
 			),
 			'lastReceipt'  => array(
-				'status' => 0,
-				'code'   => '',
+				'status'   => 0,
+				'code'     => '',
+				'message'  => '',
+				'details'  => array(),
+				'at'       => '',
 			),
 			'updatedAt'    => '',
 		);
@@ -102,6 +105,9 @@ final class MM_Push_Diagnostics {
 		if ( isset( $stored['lastReceipt'] ) && is_array( $stored['lastReceipt'] ) ) {
 			$defaults['lastReceipt']['status'] = absint( $stored['lastReceipt']['status'] ?? 0 );
 			$defaults['lastReceipt']['code']   = self::clean_key( $stored['lastReceipt']['code'] ?? '' );
+			$defaults['lastReceipt']['message'] = self::clean_provider_text( $stored['lastReceipt']['message'] ?? '' );
+			$defaults['lastReceipt']['details'] = self::clean_provider_details( $stored['lastReceipt']['details'] ?? array() );
+			$defaults['lastReceipt']['at']      = substr( (string) ( $stored['lastReceipt']['at'] ?? '' ), 0, 32 );
 		}
 		$defaults['updatedAt'] = substr( (string) ( $stored['updatedAt'] ?? '' ), 0, 32 );
 
@@ -178,7 +184,7 @@ final class MM_Push_Diagnostics {
 	 * @param string $error_code Short Expo error code.
 	 * @return void
 	 */
-	public static function record_receipt_result( $status, $handed_off, $rejected, $pending, $invalid_removed, $error_code ) {
+	public static function record_receipt_result( $status, $handed_off, $rejected, $pending, $invalid_removed, $error_code, $message = '', $details = array() ) {
 		$data = self::read();
 		++$data['receipts']['batchesAttempted'];
 		$data['receipts']['handedOff'] += max( 0, absint( $handed_off ) );
@@ -190,8 +196,11 @@ final class MM_Push_Diagnostics {
 			$data['pushCodes'][ $key ] = absint( $data['pushCodes'][ $key ] ?? 0 ) + 1;
 		}
 		$data['lastReceipt'] = array(
-			'status' => absint( $status ),
-			'code'   => self::clean_key( $error_code ),
+			'status'   => absint( $status ),
+			'code'     => self::clean_key( $error_code ),
+			'message'  => self::clean_provider_text( $message ),
+			'details'  => self::clean_provider_details( $details ),
+			'at'       => gmdate( 'c' ),
 		);
 		self::write( $data );
 	}
@@ -231,12 +240,24 @@ final class MM_Push_Diagnostics {
 	public static function summary() {
 		$data = self::read();
 		$next_receipt_check = false;
+		$oldest_overdue_check = false;
+		$overdue_receipt_checks = 0;
+		$now = time();
 		if ( function_exists( '_get_cron_array' ) ) {
 			$cron = _get_cron_array();
 			if ( is_array( $cron ) ) {
 				foreach ( $cron as $timestamp => $hooks ) {
-					if ( isset( $hooks['mm_process_push_receipts'] ) && ( false === $next_receipt_check || (int) $timestamp < $next_receipt_check ) ) {
-						$next_receipt_check = (int) $timestamp;
+					if ( ! isset( $hooks['mm_process_push_receipts'] ) ) {
+						continue;
+					}
+					$timestamp = (int) $timestamp;
+					if ( $timestamp <= $now ) {
+						++$overdue_receipt_checks;
+						if ( false === $oldest_overdue_check || $timestamp < $oldest_overdue_check ) {
+							$oldest_overdue_check = $timestamp;
+						}
+					} elseif ( false === $next_receipt_check || $timestamp < $next_receipt_check ) {
+						$next_receipt_check = $timestamp;
 					}
 				}
 			}
@@ -249,6 +270,8 @@ final class MM_Push_Diagnostics {
 			'receiptChecks' => array(
 				'wpCronDisabled' => defined( 'DISABLE_WP_CRON' ) && DISABLE_WP_CRON,
 				'nextScheduledAt' => $next_receipt_check ? gmdate( 'c', $next_receipt_check ) : '',
+				'overdueCount' => $overdue_receipt_checks,
+				'oldestOverdueAt' => $oldest_overdue_check ? gmdate( 'c', $oldest_overdue_check ) : '',
 			),
 			'relay'  => array(
 				'attempts'           => $data['relay']['attempts'],
@@ -275,5 +298,65 @@ final class MM_Push_Diagnostics {
 		$key = preg_replace( '/[^a-z0-9_.-]+/', '_', $key );
 		$key = trim( (string) $key, '_-.' );
 		return substr( $key, 0, 80 );
+	}
+
+	/**
+	 * Redacts likely credentials and identifiers from provider diagnostic text.
+	 *
+	 * @param mixed $value Provider text.
+	 * @return string
+	 */
+	private static function clean_provider_text( $value ) {
+		if ( ! is_scalar( $value ) ) {
+			return '';
+		}
+		$text = trim( preg_replace( '/[\x00-\x1F\x7F]+/', ' ', wp_strip_all_tags( (string) $value ) ) );
+		$text = preg_replace( '/\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i', '[redacted-email]', $text );
+		$text = preg_replace( '/\b(?:Exponent|Expo)PushToken\[[^\]]+\]/i', '[redacted-push-token]', $text );
+		$text = preg_replace( '/\bBearer\s+[A-Za-z0-9._~+\/=-]+/i', 'Bearer [redacted]', $text );
+		$text = preg_replace( '/-----BEGIN [^-]+-----.*?-----END [^-]+-----/s', '[redacted-key]', $text );
+		$text = preg_replace( '/\b[A-Fa-f0-9]{32,}\b/', '[redacted-id]', $text );
+		return substr( trim( $text ), 0, 500 );
+	}
+
+	/**
+	 * Keeps only short, known-safe provider error fields.
+	 *
+	 * @param mixed $details Provider details.
+	 * @return array
+	 */
+	private static function clean_provider_details( $details ) {
+		if ( ! is_array( $details ) ) {
+			return array();
+		}
+		$allowed = array( 'error', 'errorcode', 'status', 'message', 'reason', 'domain', '@type' );
+		$clean   = array();
+		foreach ( $details as $key => $value ) {
+			if ( count( $clean ) >= 8 ) {
+				break;
+			}
+			if ( is_int( $key ) ) {
+				if ( is_array( $value ) ) {
+					$value = self::clean_provider_details( $value );
+					if ( ! empty( $value ) ) {
+						$clean[] = $value;
+					}
+				}
+				continue;
+			}
+			$key = is_string( $key ) ? $key : '';
+			if ( ! in_array( strtolower( $key ), $allowed, true ) ) {
+				continue;
+			}
+			if ( is_array( $value ) ) {
+				$value = self::clean_provider_details( $value );
+				if ( ! empty( $value ) ) {
+					$clean[ substr( $key, 0, 40 ) ] = $value;
+				}
+			} elseif ( is_scalar( $value ) ) {
+				$clean[ substr( $key, 0, 40 ) ] = self::clean_provider_text( $value );
+			}
+		}
+		return $clean;
 	}
 }

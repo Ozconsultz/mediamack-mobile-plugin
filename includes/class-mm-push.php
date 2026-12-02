@@ -1149,7 +1149,18 @@ final class MM_Push {
 			$body   = json_decode( wp_remote_retrieve_body( $response ), true );
 			if ( $status < 200 || $status >= 300 || ! is_array( $body ) || ! isset( $body['data'] ) || ! is_array( $body['data'] ) ) {
 				$code = $status > 0 ? 'http_' . $status : 'invalid_response';
-				MM_Push_Diagnostics::record_receipt_result( $status, 0, 0, count( $receipt_map ), 0, $code );
+				$errors = is_array( $body['errors'] ?? null ) ? $body['errors'] : array();
+				$first_error = is_array( $errors[0] ?? null ) ? $errors[0] : array();
+				MM_Push_Diagnostics::record_receipt_result(
+					$status,
+					0,
+					0,
+					count( $receipt_map ),
+					0,
+					$code,
+					(string) ( $first_error['message'] ?? '' ),
+					is_array( $first_error['details'] ?? null ) ? $first_error['details'] : array()
+				);
 				$retry_map = $receipt_map;
 			} else {
 				$handed_off = 0;
@@ -1157,6 +1168,8 @@ final class MM_Push {
 				$pending   = 0;
 				$invalid_hashes = array();
 				$error_code = '';
+				$error_message = '';
+				$error_details = array();
 
 				foreach ( $receipt_map as $receipt_id => $token_hash ) {
 					$receipt = $body['data'][ $receipt_id ] ?? null;
@@ -1176,6 +1189,8 @@ final class MM_Push {
 					$code = sanitize_key( (string) ( $details['error'] ?? 'receipt_rejected' ) );
 					if ( '' === $error_code ) {
 						$error_code = $code;
+						$error_message = (string) ( $receipt['message'] ?? '' );
+						$error_details = $details;
 					}
 					if ( in_array( $code, array( 'devicenotregistered', 'invalidexpotoken', 'mismatchedsenderid' ), true ) ) {
 						$invalid_hashes[] = $token_hash;
@@ -1183,7 +1198,16 @@ final class MM_Push {
 				}
 
 				$invalid_removed = self::delete_tokens_by_hash( $invalid_hashes );
-				MM_Push_Diagnostics::record_receipt_result( $status, $handed_off, $rejected, $pending, $invalid_removed, $error_code );
+				MM_Push_Diagnostics::record_receipt_result(
+					$status,
+					$handed_off,
+					$rejected,
+					$pending,
+					$invalid_removed,
+					$error_code,
+					$error_message,
+					$error_details
+				);
 			}
 		}
 
