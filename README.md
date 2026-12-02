@@ -1,16 +1,23 @@
 # Mediamack Mobile — WordPress companion plugin
 
-Public companion plugin for the public [Mediamack Android app](https://github.com/Ozconsultz/mediamack-mobile). The app works with core WordPress REST APIs without it, but the companion plugin is required for native full review details, email OTP, server-managed social login, bridge-token upgrade and server-driven configuration. Version **1.2.0** is required for app-verifiable social login and the combined review feed because it reuses the site's already-registered OAuth callback URL. Version **1.5.3** adds server-managed app feature flags and an account-scoped push test endpoint. Version **1.6.0** adds aggregate push diagnostics and signed broadcast relay support for community activity. Version **1.7.0** adds the public homepage community activity feed (`/mediamack/v1/app/community-activity`). Version **1.7.1** makes push-token registration fail explicitly when the database write fails. Version **1.7.2** targets push tests at the current device and checks Expo delivery receipts asynchronously, recording credential/device errors without storing raw tokens. Version **1.7.3** schedules receipt checks after Expo's recommended 15-minute availability window. Version **1.7.4** exposes the installed version, WP-Cron setting and next scheduled receipt check in app diagnostics. Version **1.5.2** added schema-specific review request fields. Version **1.5.1** added native review requests, richer public request transparency and the complete case-sensitive schema category list. Version **1.5.0** added schema review categories, community leaders and signed message push relay.
+Public companion plugin for the public [Mediamack Android app](https://github.com/Ozconsultz/mediamack-mobile). The app works with core WordPress REST APIs without it, but the companion plugin is required for native full review details, email OTP, server-managed social login, bridge-token upgrade and server-driven configuration. Version **1.2.0** is required for app-verifiable social login and the combined review feed because it reuses the site's already-registered OAuth callback URL. Version **1.5.3** adds server-managed app feature flags and an account-scoped push test endpoint. Version **1.6.0** adds aggregate push diagnostics and signed broadcast relay support for community activity. Version **1.7.0** adds the public homepage community activity feed (`/mediamack/v1/app/community-activity`). Version **1.7.1** makes push-token registration fail explicitly when the database write fails. Version **1.7.2** targets push tests at the current device and checks Expo delivery receipts asynchronously, recording credential/device errors without storing raw tokens. Version **1.7.3** schedules receipt checks after Expo's recommended 15-minute availability window. Version **1.7.4** exposes the installed version, WP-Cron setting and next scheduled receipt check in app diagnostics. Version **1.7.5** reports Expo ticket IDs, receipt scheduling failures and the safe Expo rejection reason returned to the bridge. Version **1.5.2** added schema-specific review request fields. Version **1.5.1** added native review requests, richer public request transparency and the complete case-sensitive schema category list. Version **1.5.0** added schema review categories, community leaders and signed message push relay.
 
 ## Install
 
-1. Download `mediamack-mobile-plugin-1.7.4.zip` from this repository's public **Releases** page.
+1. Download `mediamack-mobile-plugin-1.7.5.zip` from this repository's public **Releases** page.
 2. In WordPress, go to **Plugins → Add New → Upload Plugin** and upload that ZIP.
 3. Activate **Mediamack Mobile**.
 4. Open **Settings → Mediamack Mobile → Quick setup** and follow the Ready / Action needed table.
 5. Confirm `https://mediamack.gistwheel.com/wp-json/mediamack/v1/config` returns `features`, `auth` and `ads`.
 
 Activation creates `wp_mediamack_tokens` and `wp_mediamack_push_tokens`. The app detects the plugin from the public `/wp-json/` index and reads `/mediamack/v1/config` on next launch — no APK rebuild is needed for server-side changes.
+
+When `DISABLE_WP_CRON` is enabled, configure the hosting provider's system cron to request `https://mediamack.gistwheel.com/wp-cron.php?doing_wp_cron` every five minutes so Expo receipt checks run.
+
+## 1.7.5 changelog
+
+- Push totals report accepted Expo tickets with receipt IDs, tickets missing IDs, attempted receipt schedules and schedule failures.
+- Signed relay errors include only a sanitized Expo delivery code, so bridge diagnostics can distinguish missing account tokens from ticket rejections.
 
 ## 1.7.4 changelog
 

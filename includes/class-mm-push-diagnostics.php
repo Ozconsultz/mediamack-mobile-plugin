@@ -26,6 +26,10 @@ final class MM_Push_Diagnostics {
 				'batchesRejected'  => 0,
 				'messagesAccepted' => 0,
 				'messagesRejected' => 0,
+				'ticketsWithReceiptId' => 0,
+				'ticketsMissingReceiptId' => 0,
+				'receiptSchedulesAttempted' => 0,
+				'receiptSchedulesFailed' => 0,
 				'invalidTokensRemoved' => 0,
 			),
 			'relay'        => array(
@@ -142,13 +146,17 @@ final class MM_Push_Diagnostics {
 	 * @param string $error_code Short error code.
 	 * @return void
 	 */
-	public static function record_expo_result( $accepted, $rejected, $messages_accepted, $messages_rejected, $invalid_removed, $error_code ) {
+	public static function record_expo_result( $accepted, $rejected, $messages_accepted, $messages_rejected, $invalid_removed, $error_code, $tickets_with_receipt_id = 0, $tickets_missing_receipt_id = 0, $receipt_schedules_attempted = 0, $receipt_schedules_failed = 0 ) {
 		$data            = self::read();
 		$data['expo']['batchesAttempted'] += 1;
 		$data['expo']['batchesAccepted']  += max( 0, absint( $accepted ) );
 		$data['expo']['batchesRejected']  += max( 0, absint( $rejected ) );
 		$data['expo']['messagesAccepted'] += max( 0, absint( $messages_accepted ) );
 		$data['expo']['messagesRejected'] += max( 0, absint( $messages_rejected ) );
+		$data['expo']['ticketsWithReceiptId'] += max( 0, absint( $tickets_with_receipt_id ) );
+		$data['expo']['ticketsMissingReceiptId'] += max( 0, absint( $tickets_missing_receipt_id ) );
+		$data['expo']['receiptSchedulesAttempted'] += max( 0, absint( $receipt_schedules_attempted ) );
+		$data['expo']['receiptSchedulesFailed'] += max( 0, absint( $receipt_schedules_failed ) );
 		$data['expo']['invalidTokensRemoved'] += max( 0, absint( $invalid_removed ) );
 		if ( '' !== $error_code ) {
 			$key             = 'expo_' . $error_code;

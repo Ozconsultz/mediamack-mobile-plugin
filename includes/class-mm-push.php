@@ -320,6 +320,8 @@ final class MM_Push {
 		$messages_sent         = 0;
 		$messages_rejected    = 0;
 		$invalid_removed       = 0;
+		$tickets_with_receipt_id = 0;
+		$tickets_missing_receipt_id = 0;
 		$error_code            = '';
 		$receipt_map           = array();
 
@@ -368,6 +370,8 @@ final class MM_Push {
 				$batch_rejected = absint( $cleanup['rejected'] );
 				$error_code      = (string) ( $cleanup['error_code'] ?? '' );
 				$receipt_map     = array_merge( $receipt_map, (array) ( $cleanup['receipts'] ?? array() ) );
+				$tickets_with_receipt_id += absint( $cleanup['tickets_with_receipt_id'] ?? 0 );
+				$tickets_missing_receipt_id += absint( $cleanup['tickets_missing_receipt_id'] ?? 0 );
 
 				if ( $batch_accepted > 0 ) {
 					++$batch_accepted_total;
@@ -383,8 +387,19 @@ final class MM_Push {
 			}
 		}
 
-		MM_Push_Diagnostics::record_expo_result( $batch_accepted_total, $batch_rejected_total, $messages_sent, $messages_rejected, $invalid_removed, $error_code );
-		self::schedule_receipt_checks( $receipt_map );
+		$schedule_results = self::schedule_receipt_checks( $receipt_map );
+		MM_Push_Diagnostics::record_expo_result(
+			$batch_accepted_total,
+			$batch_rejected_total,
+			$messages_sent,
+			$messages_rejected,
+			$invalid_removed,
+			$error_code,
+			$tickets_with_receipt_id,
+			$tickets_missing_receipt_id,
+			$schedule_results['attempted'],
+			$schedule_results['failed']
+		);
 
 		return (int) $batch_accepted_total;
 	}
@@ -396,12 +411,19 @@ final class MM_Push {
 	 * @return void
 	 */
 	private static function schedule_receipt_checks( array $receipt_map ) {
+		$results = array(
+			'attempted' => 0,
+			'failed'    => 0,
+		);
 		foreach ( array_chunk( $receipt_map, 100, true ) as $batch ) {
+			++$results['attempted'];
 			$scheduled = wp_schedule_single_event( time() + self::RECEIPT_DELAY, 'mm_process_push_receipts', array( $batch, 1 ) );
 			if ( false === $scheduled || is_wp_error( $scheduled ) ) {
+				++$results['failed'];
 				MM_Push_Diagnostics::record_receipt_result( 0, 0, 0, count( $batch ), 0, 'schedule_failed' );
 			}
 		}
+		return $results;
 	}
 
 	/**
@@ -551,6 +573,8 @@ final class MM_Push {
 		$invalid_removed = 0;
 		$error_code = '';
 		$receipts = array();
+		$tickets_with_receipt_id = 0;
+		$tickets_missing_receipt_id = 0;
 
 		/*
 		 * Expo reports dead devices with DeviceNotRegistered, and tokens minted
@@ -574,8 +598,12 @@ final class MM_Push {
 				$token = $tokens[ $index ] ?? '';
 				if ( '' !== $receipt_id && is_string( $token ) && '' !== $token ) {
 					$receipts[ $receipt_id ] = hash( 'sha256', $token );
-				} elseif ( '' === $error_code ) {
-					$error_code = 'expo_missing_ticket_id';
+					++$tickets_with_receipt_id;
+				} else {
+					++$tickets_missing_receipt_id;
+					if ( '' === $error_code ) {
+						$error_code = 'expo_missing_ticket_id';
+					}
 				}
 				continue;
 			}
@@ -618,6 +646,8 @@ final class MM_Push {
 			'invalid_removed' => $invalid_removed,
 			'error_code'      => $error_code,
 			'receipts'        => $receipts,
+			'tickets_with_receipt_id' => $tickets_with_receipt_id,
+			'tickets_missing_receipt_id' => $tickets_missing_receipt_id,
 		);
 	}
 }

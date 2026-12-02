@@ -126,10 +126,23 @@ final class MM_Push_Relay {
 
 		$sent = MM_Push::send( $title, $body, $push_data, $broadcast ? 0 : $to_user_id );
 		$accepted = $sent > 0;
-		MM_Push_Diagnostics::record_relay_result( 200, $accepted ? 'expo_accepted' : 'expo_rejected', $accepted, $broadcast );
+		$delivery_code = 'expo_accepted';
+		if ( ! $accepted ) {
+			$summary       = MM_Push_Diagnostics::summary();
+			$delivery_code = sanitize_key( (string) ( $summary['lastExpo']['code'] ?? '' ) );
+			if ( '' === $delivery_code ) {
+				$delivery_code = 'expo_rejected';
+			}
+		}
+		MM_Push_Diagnostics::record_relay_result( 200, $delivery_code, $accepted, $broadcast );
 
 		if ( ! $accepted ) {
-			return self::error( 'mm_push_relay_rejected', __( 'The push service did not accept the notification.', 'mediamack-mobile' ), 502 );
+			return self::error(
+				'mm_push_relay_rejected',
+				__( 'The push service did not accept the notification.', 'mediamack-mobile' ),
+				502,
+				array( 'deliveryCode' => $delivery_code )
+			);
 		}
 
 		return rest_ensure_response(
@@ -243,7 +256,7 @@ final class MM_Push_Relay {
 	 * @param int    $status  HTTP status.
 	 * @return WP_Error
 	 */
-	private static function error( $code, $message, $status ) {
-		return new WP_Error( $code, $message, array( 'status' => $status ) );
+	private static function error( $code, $message, $status, array $extra = array() ) {
+		return new WP_Error( $code, $message, array_merge( array( 'status' => $status ), $extra ) );
 	}
 }
